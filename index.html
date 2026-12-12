@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <title>Astronoka Baboo Simulator</title>
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<link rel="stylesheet" href="style.css?v=728d46676f">
+<link rel="stylesheet" href="style.css?v=0b1ee6a57f">
 </head>
 <body>
 <header class="app-header">
@@ -21,7 +21,7 @@
   <section class="board-col">
     <!-- 盤を見ながら日を進めるので、日付と進めるボタンは盤のすぐ上に置く。知らせの高さは決めておき、日によって盤が動かないようにする -->
     <div class="day-box">
-      <div class="date-bar"><span id="date" class="date">―</span><button id="btn-night" class="main-btn" title="今晩を進め、来ない日を飛ばして次に来る日の朝で止まる">次の日</button></div>
+      <div class="date-bar"><span id="date" class="date">―</span><span class="day-btns"><button id="btn-back" class="back-btn" title="1 つ前の来る日の朝に戻る。群れ・盤・畑もその朝に戻る">戻る</button><button id="btn-night" class="main-btn" title="今晩を進め、来ない日を飛ばして次に来る日の朝で止まる">次の日</button></span></div>
       <div class="day-body">
         <div id="message" class="message"></div>
       </div>
@@ -46,10 +46,17 @@
         <button id="btn-new" class="new-game">新しいゲーム</button>
         <label title="新しいゲームを始めるときの乱数シード値">乱数シード値 <input type="number" id="seed" value="1" style="width:8em"></label>
         <label title="印を付けると、新しいゲームでこの値をそのまま使う。外すと新しいゲームのたびに取り直す"><input type="checkbox" id="opt-seed-fixed"> 固定する</label>
+        <label title="印を付けて「戻る」を押すと、戻った朝から先の運が変わる。外すと、置き方を変えなければ同じ結果になる"><input type="checkbox" id="opt-reroll"> 戻ったら運を振り直す</label>
       </div>
     </div>
     <div class="group">
       <h2>罠</h2>
+      <div class="row">
+        <label title="罠の置き方の型。呼び出すと、盤の罠を全部その型に替える">型 <select id="tpl"></select></label>
+        <button id="btn-tpl-load">呼び出す</button>
+        <button id="btn-tpl-save" title="今の盤の罠を、名前を付けて型にする">今の配置を保存</button>
+        <button id="btn-tpl-del">消す</button>
+      </div>
       <div class="row">
         <span id="trap-name" class="trap-name"></span>
         <span id="trap-dirs" class="dirs" title="矢印は罠の正面（向きの前のマス）。向き 3 は回した形でなく、向き 0 を鏡に映した形。盤の上のマウスホイールか R キーで回す">向き
@@ -94,6 +101,6 @@
     <div class="pane" id="pane-parents" hidden><div id="parents"></div></div>
   </div>
 </section>
-<script type="module" src="app.js?v=728d46676f"></script>
+<script type="module" src="app.js?v=0b1ee6a57f"></script>
 </body>
 </html>

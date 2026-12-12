@@ -1,5 +1,5 @@
 // バブー戦の道具の画面。計算は WASM（crates/web）に JSON の命令を送って行う（仕様 11）
-import { TRAP_NAMES, TRAP_SHORT, TRAP_ROWS, GROUPS, ACTIONS, GENE_SECTIONS, GENE_UNUSED, GENE_HELP, REASONS } from './names.js?v=728d46676f';
+import { TRAP_NAMES, TRAP_SHORT, TRAP_ROWS, GROUPS, ACTIONS, GENE_SECTIONS, GENE_UNUSED, GENE_HELP, REASONS } from './names.js?v=0b1ee6a57f';
 
 const $ = (id) => document.getElementById(id);
 const enc = new TextEncoder(), dec = new TextDecoder();
@@ -46,11 +46,11 @@ function message(text, kind = 'err') {
 }
 
 async function start() {
-  const bin = await fetch('baboo_web.wasm?v=728d46676f').then((r) => r.arrayBuffer());
+  const bin = await fetch('baboo_web.wasm?v=0b1ee6a57f').then((r) => r.arrayBuffer());
   wasm = (await WebAssembly.instantiate(bin, {})).instance;
   let text;
   try {
-    const r = await fetch('gamedata.json?v=728d46676f');
+    const r = await fetch('gamedata.json?v=0b1ee6a57f');
     if (!r.ok) throw new Error();
     text = await r.text();
   } catch {
@@ -66,6 +66,7 @@ async function start() {
   applyDetail();
   call('set_record', { on: true });
   message(skipQuiet());
+  drawTemplates();
   refresh();
 }
 
@@ -85,6 +86,7 @@ function refresh() {
   $('date').textContent = `${dateText(state.year, state.day)} の朝`;
   // 進めるボタンに今晩来る数を添える（朝に双眼鏡で覗くのと同じ）
   $('btn-night').textContent = state.tonight ? `次の日（${state.tonight} 匹来る）` : '次の日';
+  $('btn-back').disabled = !state.mornings;
   showParents();
   const used = 1000 - state.power_left;
   $('power').innerHTML = `電力 ${used} / 1000` + (state.power_left < 0 ? ' <span class="over">上限を超えている</span>' : '');
@@ -723,6 +725,98 @@ $('btn-new').addEventListener('click', () => {
   message(skipQuiet());
   refresh();
 });
+// 戻る（仕様 13）：1 つ前の来る日の朝へ。来た晩の一覧も、その朝より後を消す
+$('btn-back').addEventListener('click', guard(() => {
+  const reroll = $('opt-reroll').checked ? 1 + Math.floor(Math.random() * 2 ** 52) : null;
+  const r = call('back', reroll === null ? {} : { reroll });
+  if (!r.ok) { message('これより前の朝には戻れない', 'info'); return; }
+  history.splice(0, Math.max(0, history.length - r.mornings));
+  drawHistory();
+  showSummary(null);
+  let text = `${shortDate(r.year, r.day)} の朝に戻った`;
+  if (reroll !== null) text += call('state').tonight ? '（運を振り直した）' : '（運を振り直した。今晩は来ない）';
+  message(text, 'info');
+}));
+
+// 型（仕様 12）：罠の置き方に名前を付けて残し、呼び出す。自分の型はブラウザに保存する
+const BUILTIN_TEMPLATES = [
+  { name: 'ピートの初期配置', traps: [
+    { no: 38, x: 5, y: 3, dir: 1 }, { no: 18, x: 5, y: 5, dir: 3 },
+    { no: 24, x: 5, y: 7, dir: 2 }, { no: 25, x: 7, y: 7, dir: 2 },
+  ] },
+];
+// 保存の形：{ v: 1, list: [{ name, traps: [{ no, x, y, dir }] }] }。読めない型は一覧から外す。
+// 中身が丸ごと読めないとき（壊れている、新しい版の形）は、上書きして消さないよう保存を止める
+const TPL_KEY = 'baboo-templates', TPL_VERSION = 1;
+let tplBroken = false;
+function validTemplate(t) {
+  const int = (v, lo, hi) => Number.isInteger(v) && v >= lo && v <= hi;
+  return t && typeof t.name === 'string' && t.name && Array.isArray(t.traps)
+    && t.traps.every((q) => q && int(q.no, 1, 46) && int(q.x, 0, W - 1) && int(q.y, 0, H - 1) && int(q.dir, 0, 3));
+}
+function myTemplates() {
+  tplBroken = false;
+  const text = localStorage.getItem(TPL_KEY);
+  if (!text) return [];
+  try {
+    const d = JSON.parse(text);
+    if (d && d.v === TPL_VERSION && Array.isArray(d.list)) return d.list;
+  } catch { /* 下で知らせる */ }
+  tplBroken = true;
+  return [];
+}
+function setMyTemplates(list) { localStorage.setItem(TPL_KEY, JSON.stringify({ v: TPL_VERSION, list })); }
+// 一覧の値は、組み込みが b番号、自分の型が u番号（保存の並びの番号。読めない型は出さない）
+function drawTemplates(select) {
+  const opt = (v, t) => `<option value="${v}">${t.replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`)}</option>`;
+  $('tpl').innerHTML = BUILTIN_TEMPLATES.map((t, i) => opt(`b${i}`, `${t.name}（組み込み）`)).join('')
+    + myTemplates().map((t, i) => (validTemplate(t) ? opt(`u${i}`, t.name) : '')).join('');
+  if (select) $('tpl').value = select;
+  $('btn-tpl-del').disabled = !$('tpl').value.startsWith('u');
+  if (tplBroken) message('保存した型を読めない。型の保存と消すは止めている', 'warn');
+}
+function chosenTemplate() {
+  const v = $('tpl').value;
+  return v.startsWith('b') ? BUILTIN_TEMPLATES[Number(v.slice(1))] : myTemplates()[Number(v.slice(1))];
+}
+$('tpl').addEventListener('change', () => { $('btn-tpl-del').disabled = !$('tpl').value.startsWith('u'); });
+$('btn-tpl-load').addEventListener('click', guard(() => {
+  const t = chosenTemplate();
+  if (!validTemplate(t)) { message('この型は読めない'); return; }
+  const r = call('set_board', { traps: t.traps });
+  if (!r.ok) { message(`呼び出せない：${TRAP_NAMES[r.trap.no]}（${r.trap.x},${r.trap.y}）は${r.error}`); return; }
+  if (call('state').power_left < 0) message(`「${t.name}」を呼び出した。電力の上限を超えている`, 'warn');
+  else message(`「${t.name}」を呼び出した`, 'info');
+}));
+$('btn-tpl-save').addEventListener('click', guard(() => {
+  if (!state.board.length) { message('盤に罠が無い', 'info'); return; }
+  myTemplates();
+  if (tplBroken) { message('保存した型を読めないので、上書きしないよう保存を止めている'); return; }
+  const name = (prompt('型の名前', `${shortDate(state.year, state.day)} の配置`) || '').trim();
+  if (!name) return;
+  if (BUILTIN_TEMPLATES.some((t) => t.name === name)) { message('組み込みの型と同じ名前は使えない'); return; }
+  const list = myTemplates();
+  const at = list.findIndex((t) => t && t.name === name);
+  if (at >= 0 && !confirm(`「${name}」はもうある。上書きしますか`)) return;
+  const t = { name, traps: state.board.map(({ no, x, y, dir }) => ({ no, x, y, dir })) };
+  if (at >= 0) list[at] = t; else list.push(t);
+  setMyTemplates(list);
+  drawTemplates(`u${at >= 0 ? at : list.length - 1}`);
+  message(`「${name}」を保存した`, 'info');
+}));
+$('btn-tpl-del').addEventListener('click', guard(() => {
+  const v = $('tpl').value;
+  if (!v.startsWith('u')) return;
+  const list = myTemplates();
+  if (tplBroken) { message('保存した型を読めないので、消すのを止めている'); return; }
+  const t = list[Number(v.slice(1))];
+  if (!t || !confirm(`「${t.name}」を消しますか`)) return;
+  list.splice(Number(v.slice(1)), 1);
+  setMyTemplates(list);
+  drawTemplates();
+  message(`「${t.name}」を消した`, 'info');
+}));
+
 $('btn-restore').addEventListener('click', guard(() => { const r = call('restore_all'); message(`${r.restored} 個置き直した`, 'info'); }));
 $('field-level').addEventListener('change', guard(() => call('set_field_level', { n: Number($('field-level').value) })));
 $('opt-replace').addEventListener('change', guard(() => call('set_auto_replace', { on: $('opt-replace').checked })));
