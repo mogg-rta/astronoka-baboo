@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <title>Astronoka Baboo Simulator</title>
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<link rel="stylesheet" href="style.css?v=0b1ee6a57f">
+<link rel="stylesheet" href="style.css?v=928d7c6d98">
 </head>
 <body>
 <header class="app-header">
@@ -21,7 +21,7 @@
   <section class="board-col">
     <!-- 盤を見ながら日を進めるので、日付と進めるボタンは盤のすぐ上に置く。知らせの高さは決めておき、日によって盤が動かないようにする -->
     <div class="day-box">
-      <div class="date-bar"><span id="date" class="date">―</span><span class="day-btns"><button id="btn-back" class="back-btn" title="1 つ前の来る日の朝に戻る。群れ・盤・畑もその朝に戻る">戻る</button><button id="btn-night" class="main-btn" title="今晩を進め、来ない日を飛ばして次に来る日の朝で止まる">次の日</button></span></div>
+      <div class="date-bar"><span id="date" class="date">―</span><span class="day-btns"><button id="btn-back" class="back-btn" title="1 つ前の来る日の朝に戻る。群れ・盤・畑もその朝に戻る">戻る</button><button id="btn-night" class="main-btn" title="今日を進め、来ない日を飛ばして次に来る日の朝で止まる">次の日</button></span></div>
       <div class="day-body">
         <div id="message" class="message"></div>
       </div>
@@ -29,7 +29,7 @@
     <!-- カーソルのマスに置けるか・そこの罠は、盤のすぐ上に出す。高さを決めて盤が動かないようにする -->
     <div id="cursor-info" class="cursor-info"></div>
     <canvas id="board" width="440" height="480"></canvas>
-    <div id="paths-legend" class="paths-legend" hidden>太い線：来たバブー（本番）　細い線：来なかったバブー（試し）<br>終わりの印：<span style="color:#d22">●</span> 畑に着いた　<span style="color:#18c">●</span> 川流れ　<span style="color:#777">●</span> そのほか</div>
+    <div id="paths-legend" class="paths-legend" hidden>太い線：来たバブー（本番）　細い線：来なかったバブー（成績付け）<br>終わりの印：<span style="color:#d22">●</span> 畑に着いた　<span style="color:#18c">●</span> 川流れ　<span style="color:#777">●</span> そのほか</div>
   </section>
 
   <section class="trap-col">
@@ -40,7 +40,7 @@
         <label><input type="number" id="to-year" min="1" max="99" value="1"> 年</label>
         <label><input type="number" id="to-month" min="1" max="6" value="2"> 月</label>
         <label><input type="number" id="to-day" min="1" max="28" value="1"> 日の朝まで</label>
-        <label title="日付まで進めるとき、本番で 1 匹でも畑に着いた晩のあとで止める"><input type="checkbox" id="opt-ate" checked> 突破された晩で止める</label>
+        <label title="日付まで進めるとき、本番で 1 匹でも畑に着いた日のあとで止める"><input type="checkbox" id="opt-ate" checked> 突破された日で止める</label>
       </div>
       <div class="row small">
         <button id="btn-new" class="new-game">新しいゲーム</button>
@@ -74,7 +74,7 @@
     </div>
     <!-- 実機と細かく突き合わせるときだけ使う設定（目立たない場所へ） -->
     <div class="minor-settings">
-      <label title="ゲームの畑の広さ（1 段 6 マス）。突破したバブーが作物を探す範囲が変わる。引く乱数の数も変わるので、同じ晩の次の匹から先の結果にも効く">畑の段 <select id="field-level"><option>1</option><option>2</option><option>3</option><option>4</option></select></label>
+      <label title="ゲームの畑の広さ（1 段 6 マス）。突破したバブーが作物を探す範囲が変わる。引く乱数の数も変わるので、同じ日の次の匹から先の結果にも効く">畑の段 <select id="field-level"><option>1</option><option>2</option><option>3</option><option>4</option></select></label>
     </div>
   </section>
 </main>
@@ -82,16 +82,16 @@
 <!-- 下の段：情報（切り替えで 1 つずつ、この欄の中だけでスクロール） -->
 <section class="info-area">
   <nav class="tabs">
-    <button data-tab="night" class="on">晩の結果</button>
-    <button data-tab="tonight">今晩来るバブー</button>
-    <button data-tab="history">来た晩の一覧</button>
+    <button data-tab="night" class="on">来た日の結果</button>
+    <button data-tab="tonight">今日来るバブー</button>
+    <button data-tab="history">来た日の一覧</button>
     <!-- 詳しい表示のときだけ出す（ふだんの表示を軽く） -->
     <button data-tab="pop" class="detail-only">集団</button>
     <button data-tab="parents" id="tab-parents" class="detail-only">次の親</button>
-    <label class="detail-toggle" title="試し・子・成績の数字、18 体の表と遺伝子、次の親の書き換えを出す"><input type="checkbox" id="opt-detail"> 詳しく出す</label>
+    <label class="detail-toggle" title="成績付け・子・成績の数字、18 体の表と遺伝子、次の親の書き換えを出す"><input type="checkbox" id="opt-detail"> 詳しく出す</label>
   </nav>
   <div class="panes">
-    <div class="pane" id="pane-night"><div id="night"><p class="empty">まだ晩を終えていない。盤の上の「次の日」で進める</p></div></div>
+    <div class="pane" id="pane-night"><div id="night"><p class="empty">まだ 1 日を終えていない。盤の上の「次の日」で進める</p></div></div>
     <div class="pane" id="pane-tonight" hidden><div id="tonight-list"></div></div>
     <div class="pane" id="pane-pop" hidden>
       <table id="pop-table"></table>
@@ -101,6 +101,6 @@
     <div class="pane" id="pane-parents" hidden><div id="parents"></div></div>
   </div>
 </section>
-<script type="module" src="app.js?v=0b1ee6a57f"></script>
+<script type="module" src="app.js?v=928d7c6d98"></script>
 </body>
 </html>

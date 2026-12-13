@@ -1,5 +1,5 @@
 // バブー戦の道具の画面。計算は WASM（crates/web）に JSON の命令を送って行う（仕様 11）
-import { TRAP_NAMES, TRAP_SHORT, TRAP_ROWS, GROUPS, ACTIONS, GENE_SECTIONS, GENE_UNUSED, GENE_HELP, REASONS } from './names.js?v=0b1ee6a57f';
+import { TRAP_NAMES, TRAP_SHORT, TRAP_ROWS, GROUPS, ACTIONS, GENE_SECTIONS, GENE_UNUSED, GENE_HELP, REASONS } from './names.js?v=928d7c6d98';
 
 const $ = (id) => document.getElementById(id);
 const enc = new TextEncoder(), dec = new TextDecoder();
@@ -46,11 +46,11 @@ function message(text, kind = 'err') {
 }
 
 async function start() {
-  const bin = await fetch('baboo_web.wasm?v=0b1ee6a57f').then((r) => r.arrayBuffer());
+  const bin = await fetch('baboo_web.wasm?v=928d7c6d98').then((r) => r.arrayBuffer());
   wasm = (await WebAssembly.instantiate(bin, {})).instance;
   let text;
   try {
-    const r = await fetch('gamedata.json?v=0b1ee6a57f');
+    const r = await fetch('gamedata.json?v=928d7c6d98');
     if (!r.ok) throw new Error();
     text = await r.text();
   } catch {
@@ -110,14 +110,14 @@ function applyDetail() {
 }
 
 // 行動の言い方。ふだんの表示は言葉で出す
-const ACT_WORDS = { 直進: 'まっすぐ', 跳越: '跳び越す', 迂回: '迂回する', 破壊: '壊す', 押し: '押す' };
-// 罠の組の呼び名（GROUPS と同じ並び）
-const GROUP_WORDS = ['落とし穴', 'ジャンプ台', 'ぐるぐる台', '捕まえる罠', '怪光線', 'パンチング', 'ビリビリ', 'そのほか'];
+const ACT_WORDS = { 直進: 'まっすぐ', 跳越: '跳び越す', 迂回: 'まわり道', 破壊: '壊す', 押し: '押す' };
+// 因子群の呼び名（GROUPS と同じ並び）
+const GROUP_WORDS = ['落とし穴', 'ジャンプ台', 'ぐるぐる台', '捕まえる罠', '怪光線', 'パンチング', 'ビリビリ', 'その他'];
 
-// 今晩来るバブー：来る個体だけを並べ、罠の組ごとに選ぶ行動を出す
+// 今日来るバブー：来る個体だけを並べ、因子群ごとに選ぶ行動を出す
 function drawTonight() {
   const n = state.tonight || 0;
-  if (!n) { $('tonight-list').innerHTML = '<p class="empty">今晩は来ない</p>'; return; }
+  if (!n) { $('tonight-list').innerHTML = '<p class="empty">今日は来ない</p>'; return; }
   let html = `<table class="tonight-table"><tr><th></th>${GROUPS.map(([, full], i) => `<th title="${full}">${GROUP_WORDS[i]}</th>`).join('')}</tr>`;
   for (const p of state.pop.slice(0, n)) {
     const acts = GROUPS.map(([, , m]) => {
@@ -438,7 +438,7 @@ function drawPop() {
       return a.length === 1 ? `<td class="a-${a[0]}">${ACT_WORDS[a[0]]}</td>` : `<td title="同じ値。乱数で決まる">${a.map((x) => ACT_WORDS[x]).join('か')}</td>`;
     }).join('');
     const cls = [p.slot === selected ? 'sel' : '', state.parents.includes(p.slot) ? 'parent' : ''].join(' ');
-    const come = p.slot < (state.tonight || 0) ? `<span class="come" title="今晩 ${p.slot + 1} 匹目に来る">来る</span>` : '';
+    const come = p.slot < (state.tonight || 0) ? `<span class="come" title="今日 ${p.slot + 1} 匹目に来る">来る</span>` : '';
     html += `<tr class="${cls}" data-slot="${p.slot}"><td>${p.slot + 1}${come}</td><td>${p.id}</td><td>${p.founder}（${share}%）</td><td>${p.fitness}</td>${acts}</tr>`;
   }
   t.innerHTML = html;
@@ -452,7 +452,7 @@ function drawDetail() {
   const val = (k) => Math.floor(p.values[k]);
   const cell = ([k, label]) => `<span title="${GENE_HELP[k] || ''}（表の名前 ${GENES[k].name.trim()}、${GENES[k].min}〜${GENES[k].max}）"><b>${label || GENES[k].name.trim()}</b>${val(k)}</span>`;
   // 罠の前の行動
-  let act = `<table class="act-table"><tr><th>罠の組</th>${ACTIONS.map((a) => `<th class="a-${a}">${ACT_WORDS[a]}</th>`).join('')}</tr>`;
+  let act = `<table class="act-table"><tr><th>因子群</th>${ACTIONS.map((a) => `<th class="a-${a}">${ACT_WORDS[a]}</th>`).join('')}</tr>`;
   for (const [gi, [, full, m]] of GROUPS.entries()) {
     const pick = actionPick(p.values, m);
     act += `<tr><td title="${full}">${GROUP_WORDS[gi]}</td>`;
@@ -548,12 +548,12 @@ const history = [];
 let lastSummary = null;
 function showSummary(s) {
   lastSummary = s;
-  if (!s) { paths = null; $('night').innerHTML = '<p class="empty">まだ晩を終えていない。盤の上の「次の日」で進める</p>'; return; }
+  if (!s) { paths = null; $('night').innerHTML = '<p class="empty">まだ 1 日を終えていない。盤の上の「次の日」で進める</p>'; return; }
   try { paths = loadPaths(s); } catch (e) { paths = null; message(`経路を読めない：${e.message}`); }
   showTab('night');
   const [head, headCls] = nightWords(s);
   // ふだんの表示：来た 1 匹ごとに 1 行。押すと再生
-  let simple = `<div class="night-head">${dateText(s.year, s.day)} の晩：<span class="${headCls}">${head}</span></div>`;
+  let simple = `<div class="night-head">${dateText(s.year, s.day)}：<span class="${headCls}">${head}</span></div>`;
   for (const h of s.honban) {
     const [w, why, cls] = endWords(h.fit);
     simple += `<div class="list-item" data-kind="honban" data-i="${h.i}">${h.i + 1} 匹目：<span class="${cls}">${w}</span>（${why}）</div>`;
@@ -564,7 +564,7 @@ function showSummary(s) {
     return;
   }
   const pick = (q) => `席${q.slot + 1}・種類${q.variant}・形${q.shape}・大きさ${q.size}`;
-  let html = `<div class="night-head">${dateText(s.year, s.day)} の晩：来た ${s.count} 匹、<span class="${s.ate ? 'ate' : ''}">畑に着いた ${s.ate} 匹</span></div>`;
+  let html = `<div class="night-head">${dateText(s.year, s.day)}：来た ${s.count} 匹、<span class="${s.ate ? 'ate' : ''}">畑に着いた ${s.ate} 匹</span></div>`;
   html += `<div>来た個体：${s.picks.map(pick).join('、')}</div>`;
   if (s.removed.length) html += `<div>片付けで消えた罠：${s.removed.map((t) => `${t.no} ${TRAP_NAMES[t.no]}（${t.x},${t.y}）`).join('、')}</div>`;
   html += '<h2>本番</h2>';
@@ -573,7 +573,7 @@ function showSummary(s) {
     const ate = f.state === 6;
     html += `<div class="list-item" data-kind="honban" data-i="${h.i}"><span class="${ate ? 'ate' : ''}">${h.i + 1} 匹目（番号 ${h.id ?? '?'}）：成績 ${f.fitness}${ate ? '、畑に着いた' : ''}</span>　届いた点 ${f.reach}・受けた値 ${f.damage}・${REASONS[f.reason] || ''}</div>`;
   }
-  html += '<h2>試し</h2>';
+  html += '<h2>成績付け</h2>';
   html += s.trials.map((b) => `<div class="list-item" data-kind="trial" data-i="${b.i}">席 ${b.slot + 1}（番号 ${b.id}）：${b.fitness}</div>`).join('');
   html += '<h2>子</h2>';
   html += s.children.map((b) => `<div class="list-item" data-kind="child" data-i="${b.i}">番号 ${b.id}（親 ${b.parents ? b.parents.join('・') : '?'}）：${b.fitness}</div>`).join('') || '<div>なし（親と同じ子は捨てる）</div>';
@@ -587,7 +587,7 @@ function addHistory(s) {
 }
 function drawHistory() {
   const broke = history.filter((h) => h.ate).length;
-  const head = history.length ? `<div class="night-head">来た晩 ${history.length}、うち突破された晩 <span class="${broke ? 'res-bad' : 'res-good'}">${broke}</span></div>` : '';
+  const head = history.length ? `<div class="night-head">来た日 ${history.length}、うち突破された日 <span class="${broke ? 'res-bad' : 'res-good'}">${broke}</span></div>` : '';
   $('history').innerHTML = head + history.slice(0, 300).map((h) => {
     const [w, cls] = nightWords(h);
     return `<div class="list-item">${dateText(h.year, h.day)}：<span class="${cls}">${w}</span>${detail ? `（来た ${h.count}、着いた ${h.ate}）` : ''}</div>`;
@@ -603,7 +603,7 @@ function startReplay(kind, i, s) {
   if (!layout) { try { layout = call('battle', { kind: 'honban', i: 0 }).layout; } catch { layout = state.board; } }
   replay = { frames: b.frames, layout, i: 0 };
   const f = b.fit;
-  $('replay-info').textContent = `再生中：${kind === 'honban' ? '本番' : kind === 'trial' ? '試し' : '子'}（番号 ${b.id}）　成績 ${f.fitness}、届いた点 ${f.reach}、受けた値 ${f.damage}、${REASONS[f.reason] || ''}、${b.frames.length} コマ（盤をクリックで止める）`;
+  $('replay-info').textContent = `再生中：${kind === 'honban' ? '本番' : kind === 'trial' ? '成績付け' : '子'}（番号 ${b.id}）　成績 ${f.fitness}、届いた点 ${f.reach}、受けた値 ${f.damage}、${REASONS[f.reason] || ''}、${b.frames.length} コマ（盤をクリックで止める）`;
   replay.timer = setInterval(() => {
     replay.i += 1;
     if (replay.i >= replay.frames.length) { clearInterval(replay.timer); replay.i = replay.frames.length - 1; }
@@ -629,8 +629,8 @@ function showParents() {
     <select class="pg" data-slot="${slot}">${opts}</select> <select class="pv" data-slot="${slot}"></select>
     <button class="pa" data-slot="${slot}">書き換える</button></div>`;
   box.innerHTML = `<div class="parents-box"><h2>次の親</h2>
-    <div>次に来た晩に子を作るときの 1 世代目の親は、席 1・2（前の晩に並べた 1 位・2 位）。2 世代目からは、子を入れて並べ替えたあとの上位 2 体が親になる</div>
-    <div>席 1・2 は今晩の本番で先に来る個体でもある。書き換えると、本番・試し・子のすべてにその中身で出る</div>
+    <div>次に来た日に子を作るときの 1 世代目の親は、席 1・2（前に来た日に並べた 1 位・2 位）。2 世代目からは、子を入れて並べ替えたあとの上位 2 体が親になる</div>
+    <div>席 1・2 は今日の本番で先に来る個体でもある。書き換えると、本番・成績付け・子のすべてにその中身で出る</div>
     ${row(state.parents[0])}${row(state.parents[1])}</div>`;
   box.querySelectorAll('.pg').forEach((s) => { if (parentPick[s.dataset.slot] !== undefined) s.value = parentPick[s.dataset.slot]; });
   const fill = (slot) => {
@@ -703,15 +703,15 @@ $('opt-detail').addEventListener('change', () => {
 $('btn-until').addEventListener('click', guard(() => {
   const y = Number($('to-year').value) - 1, d = (Number($('to-month').value) - 1) * 28 + Number($('to-day').value) - 1;
   const r = call('run_until', { year: y, day: d, stop_on_ate: $('opt-ate').checked });
-  if (!r.nights.length) { message('進める晩が無い（もうその日の朝を過ぎている）', 'info'); return; }
+  if (!r.nights.length) { message('進める日が無い（もうその日の朝を過ぎている）', 'info'); return; }
   paths = null;
   for (const n of r.nights) addHistory({ ...n });
   const last = r.nights[r.nights.length - 1];
   const broke = r.nights.filter((n) => n.ate).length;
-  if ($('opt-ate').checked && last && last.ate) message(`${r.nights.length} 晩進めた。${shortDate(last.year, last.day)} の晩に突破されて止めた`, 'bad');
-  else message(`${r.nights.length} 晩進めた（突破された晩 ${broke}）`, broke ? 'bad' : 'info');
+  if ($('opt-ate').checked && last && last.ate) message(`来た日を ${r.nights.length} 回進めた。${shortDate(last.year, last.day)} に突破されて止めた`, 'bad');
+  else message(`来た日を ${r.nights.length} 回進めた（突破された日 ${broke}）`, broke ? 'bad' : 'info');
   // 日付まで進めた間は勝負の記録を残さないので、晩の結果は出せない。来た晩の一覧を見せる
-  $('night').innerHTML = '<p class="empty">日付まで進めた間の晩は、来た晩の一覧に出している（勝負の記録は残さない）</p>';
+  $('night').innerHTML = '<p class="empty">日付まで進めた間の来た日は、来た日の一覧に出している（勝負の記録は残さない）</p>';
   showTab('history');
 }));
 $('btn-new').addEventListener('click', () => {
@@ -734,7 +734,7 @@ $('btn-back').addEventListener('click', guard(() => {
   drawHistory();
   showSummary(null);
   let text = `${shortDate(r.year, r.day)} の朝に戻った`;
-  if (reroll !== null) text += call('state').tonight ? '（運を振り直した）' : '（運を振り直した。今晩は来ない）';
+  if (reroll !== null) text += call('state').tonight ? '（運を振り直した）' : '（運を振り直した。今日は来ない）';
   message(text, 'info');
 }));
 
