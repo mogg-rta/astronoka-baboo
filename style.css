@@ -223,3 +223,67 @@ details.unused { margin-top: 10px; font-size: 12px; color: var(--muted); }
 .bar { display: inline-block; height: 12px; background: var(--accent); border-radius: 3px; min-width: 2px; }
 /* 場面の行の頭を、ほかの行のボタンと同じ幅にそろえる */
 .row-head { display: inline-block; width: 10em; margin-right: 0.4em; color: var(--text); font-weight: 600; text-align: center; }
+
+/* 罠をタップしたときの欄（仕様 16 の 4 節）。タッチなら幅にかかわらず出す */
+.tap-menu {
+  display: flex; flex-wrap: wrap; gap: 6px; align-items: center; padding: 6px 14px;
+  background: #fff8e1; border-top: 1px solid var(--line); font-size: 13px;
+}
+.tap-menu[hidden] { display: none; }
+.tap-name { font-weight: 700; margin-right: 4px; }
+#board, button { touch-action: manipulation; }
+
+/* 狭い画面だけで出すもの */
+.narrow-only { display: none; }
+
+/* 狭い画面（仕様 16）：縦 1 列に並べ、ページ全体をスクロールする */
+@media (max-width: 760px) {
+  html, body { height: auto; }
+  body { display: flex; flex-direction: column; }
+  /* 上の段の箱をほどき、中身を縦に並べ替える */
+  .top, .board-col, .trap-col { display: contents; }
+  .app-header { order: 0; padding: 6px 10px; }
+  .subtitle { display: none; }
+  .app-header h1 { font-size: 15px; }
+  /* 日付・戻る・次の日は上に貼り付ける */
+  .day-box { order: 1; width: auto; margin: 8px 8px 0; position: sticky; top: 0; z-index: 20; }
+  .date { font-size: 16px; }
+  .main-btn { width: 150px; font-size: 13px; }
+  .message { height: auto; min-height: 18px; max-height: 36px; }
+  .cursor-info { order: 2; width: auto; height: auto; min-height: 40px; margin: 0 8px; }
+  .tap-menu { order: 3; margin: 0 8px; }
+  #board { order: 4; width: calc(100% - 16px); height: auto; margin: 0 8px; }
+  .paths-legend { order: 5; margin: 6px 10px 0; }
+  .trap-col > .group:not(.game) { order: 6; margin: 10px 8px 0; }
+  .board-notes { order: 7; margin: 10px 8px 0; }
+  .minor-settings { order: 8; margin: 8px 12px 0; }
+  .game { order: 9; margin: 10px 8px 0; }
+  .info-area { order: 10; flex: none; min-height: 0; padding: 10px 8px 16px; }
+
+  /* 罠：種類のボタンと、その種類のタイルだけ */
+  .trap-name { width: auto; }
+  .tile-cats { display: flex; flex-wrap: wrap; gap: 4px; margin: 6px 0; }
+  .tile-cats button { padding: 4px 8px; font-size: 12px; }
+  .tile-cats button.on { background: var(--accent); color: #fff; border-color: var(--accent-dark); }
+  .tiles .tile-row { display: none; flex-wrap: wrap; }
+  .tiles .tile-row.cat-on { display: flex; }
+  .tile-title { display: none; }
+  .tile { width: 58px; height: 44px; }
+  .dirs button { width: 2.6em; padding: 5px 0; }
+
+  /* ゲームの欄：初めはたたむ */
+  .game-toggle { display: block; width: 100%; text-align: left; font-weight: 600; padding: 7px 10px; }
+  .game-toggle::after { content: '　▼'; color: var(--muted); }
+  .game.open .game-toggle { margin-bottom: 8px; }
+  .game.open .game-toggle::after { content: '　▲'; }
+  .top .game:not(.open) > .row { display: none; }
+  .new-game, .row-head { width: 9em; }
+
+  /* 下の欄：中身の中でスクロールせず、表ははみ出す分だけ横にスクロール */
+  .tabs { overflow-x: auto; flex-wrap: nowrap; padding: 4px 4px 0; }
+  .tabs button { white-space: nowrap; padding: 7px 10px 8px; }
+  .detail-toggle { display: none; }
+  .panes { flex: none; }
+  .pane { height: auto; overflow: visible; min-height: 160px; padding: 10px; }
+  .pane table { display: block; overflow-x: auto; width: auto; max-width: 100%; }
+}

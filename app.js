@@ -1,5 +1,5 @@
 // バブー戦の道具の画面。計算は WASM（crates/web）に JSON の命令を送って行う（仕様 11）
-import { TRAP_NAMES, TRAP_SHORT, TRAP_ROWS, GROUPS, ACTIONS, GENE_SECTIONS, GENE_UNUSED, GENE_HELP, REASONS } from './names.js?v=f8f95cf901';
+import { TRAP_NAMES, TRAP_SHORT, TRAP_ROWS, GROUPS, ACTIONS, GENE_SECTIONS, GENE_UNUSED, GENE_HELP, REASONS } from './names.js?v=869f01cdb9';
 
 const $ = (id) => document.getElementById(id);
 const enc = new TextEncoder(), dec = new TextDecoder();
@@ -46,11 +46,11 @@ function message(text, kind = 'err') {
 }
 
 async function start() {
-  const bin = await fetch('baboo_web.wasm?v=f8f95cf901').then((r) => r.arrayBuffer());
+  const bin = await fetch('baboo_web.wasm?v=869f01cdb9').then((r) => r.arrayBuffer());
   wasm = (await WebAssembly.instantiate(bin, {})).instance;
   let text;
   try {
-    const r = await fetch('gamedata.json?v=f8f95cf901');
+    const r = await fetch('gamedata.json?v=869f01cdb9');
     if (!r.ok) throw new Error();
     text = await r.text();
   } catch {
@@ -103,10 +103,16 @@ function refresh() {
 
 // ---------------------------------------------------------------- ふだんの表示と詳しい表示
 
-let detail = localStorage.getItem('baboo-detail') === '1';
+// 狭い画面（仕様 16）。詳しく出す（遺伝子の書き換え）は出さず、外したものとして扱う。印の保存はそのまま
+const narrow = window.matchMedia('(max-width: 760px)');
+// 指で触る機器（案内の文を替える）
+const touchy = window.matchMedia('(hover: none)');
+let detailPref = localStorage.getItem('baboo-detail') === '1';
+let detail = detailPref && !narrow.matches;
 function applyDetail() {
+  detail = detailPref && !narrow.matches;
   document.body.classList.toggle('detail', detail);
-  $('opt-detail').checked = detail;
+  $('opt-detail').checked = detailPref;
   if (!detail && (currentTab === 'pop' || currentTab === 'parents')) showTab('night');
 }
 
@@ -296,8 +302,17 @@ function buildTiles() {
     nos.map((no) => `<button class="tile" data-no="${no}" title="${no} ${TRAP_NAMES[no]}（電力 ${TRAPS[no - 1].power}）" style="background:hsla(${hue(no)},60%,60%,0.45);border-color:hsl(${hue(no)},50%,35%)">` +
       `<b>${TRAP_SHORT[no]}</b><small>${TRAPS[no - 1].power}</small></button>`).join('') + '</div>').join('');
   box.querySelectorAll('.tile').forEach((b) => b.addEventListener('click', () => { curNo = Number(b.dataset.no); trapChanged(); }));
+  // 種類のボタン：狭い画面では選んだ種類の段だけを出す（仕様 16 の 5 節）
+  $('trap-cats').innerHTML = TRAP_ROWS.map(([title], i) => `<button data-cat="${i}">${title}</button>`).join('');
+  $('trap-cats').querySelectorAll('button').forEach((b) => b.addEventListener('click', () => showCat(Number(b.dataset.cat))));
+  showCat(TRAP_ROWS.findIndex(([, nos]) => nos.includes(curNo)));
   document.querySelectorAll('#trap-dirs button').forEach((b) => b.addEventListener('click', () => { curDir = Number(b.dataset.dir); trapChanged(); }));
   showSelectedTrap();
+}
+
+function showCat(i) {
+  document.querySelectorAll('#trap-tiles .tile-row').forEach((r, k) => r.classList.toggle('cat-on', k === i));
+  document.querySelectorAll('#trap-cats button').forEach((b) => b.classList.toggle('on', Number(b.dataset.cat) === i));
 }
 
 // 選んでいるタイルと向きのボタンに印を付け、名前を出す
@@ -358,7 +373,11 @@ function drawGhost(g) {
 // 罠の列の下：カーソルのマスで置けるかと、そのマスを占める罠の名前
 function showCursorInfo() {
   const el = $('cursor-info');
-  if (!hover || !state) { el.innerHTML = '<span class="hint">盤のマスにカーソルを乗せると、選んだ罠を置けるかと、そこにある罠が出る</span>'; return; }
+  if (!hover || !state) {
+    el.innerHTML = touchy.matches ? '<span class="hint">マスをタップすると、選んだ罠を置く。罠をタップすると、外す・回す</span>'
+      : '<span class="hint">盤のマスにカーソルを乗せると、選んだ罠を置けるかと、そこにある罠が出る</span>';
+    return;
+  }
   const [x, y] = hover;
   const parts = [`(${x},${y})`];
   if (editing()) {
@@ -601,6 +620,8 @@ function startReplay(kind, i, s) {
   stopReplay();
   let b;
   try { b = call('battle', { kind, i }); } catch (e) { message(e.message); return; }
+  // 狭い画面では結果の欄が盤より下にあるので、盤が見えるところまで動かす（仕様 16）
+  if (narrow.matches) $('board').scrollIntoView({ block: 'center', behavior: 'smooth' });
   // 試し・子の勝負は晩の初めの配置で戦う。本番の 1 匹目の前の配置がそれにあたる
   let layout = b.layout;
   if (!layout) { try { layout = call('battle', { kind: 'honban', i: 0 }).layout; } catch { layout = state.board; } }
@@ -695,8 +716,8 @@ function guard(fn) {
 
 $('btn-night').addEventListener('click', guard(advance));
 $('opt-detail').addEventListener('change', () => {
-  detail = $('opt-detail').checked;
-  localStorage.setItem('baboo-detail', detail ? '1' : '0');
+  detailPref = $('opt-detail').checked;
+  localStorage.setItem('baboo-detail', detailPref ? '1' : '0');
   const tab = currentTab;
   applyDetail();
   if (lastSummary) showSummary(lastSummary);
@@ -826,11 +847,14 @@ $('opt-replace').addEventListener('change', guard(() => call('set_auto_replace',
 
 // 盤の操作
 const board = $('board');
+// 盤は狭い画面で縮めて出すので、出している大きさと描く大きさの比で読み替える
 function cellOf(ev) {
   const r = board.getBoundingClientRect();
-  return [Math.floor((ev.clientX - r.left) / CELL), Math.floor((ev.clientY - r.top) / CELL)];
+  const sx = board.width / r.width, sy = board.height / r.height;
+  return [Math.floor(((ev.clientX - r.left) * sx) / CELL), Math.floor(((ev.clientY - r.top) * sy) / CELL)];
 }
-board.addEventListener('mousedown', (ev) => {
+// マウス：左で置く（影なら置き直す）、右で外す
+function mouseDown(ev) {
   if (replay) { stopReplay(); drawBoard(); return; }
   const [x, y] = cellOf(ev);
   message('');
@@ -850,18 +874,85 @@ board.addEventListener('mousedown', (ev) => {
     }
   } catch (e) { message(e.message); }
   refresh();
-});
-board.addEventListener('contextmenu', (ev) => ev.preventDefault());
-// カーソルのマスに、選んでいる罠の形を出し、盤の右に置けるかと罠の名前を出す
-board.addEventListener('mousemove', (ev) => {
+}
+
+// タッチ（仕様 16 の 4 節）：触って離したときに 1 回の操作。動かしたら（スクロール）操作にしない
+let touchStart = null;
+let tapTrap = null; // 欄を出している罠
+function closeTapMenu() {
+  tapTrap = null;
+  $('tap-menu').hidden = true;
+  $('tap-menu').innerHTML = '';
+}
+function openTapMenu(t) {
+  tapTrap = t;
+  const el = $('tap-menu');
+  el.innerHTML = `<span class="tap-name">${TRAP_NAMES[t.no]}（${t.x},${t.y}、向き ${DIR_NAMES[t.dir]}）</span>`
+    + '<button id="tap-remove">外す</button><button id="tap-rotate">向きを回す</button><button id="tap-close">閉じる</button>';
+  el.hidden = false;
+  $('tap-remove').addEventListener('click', guard(() => { const p = tapTrap; closeTapMenu(); call('remove', { x: p.x, y: p.y }); }));
+  $('tap-rotate').addEventListener('click', guard(() => {
+    const p = tapTrap;
+    call('remove', { x: p.x, y: p.y });
+    const r = call('place', { no: p.no, x: p.x, y: p.y, dir: (p.dir + 1) % 4 });
+    if (!r.ok) {
+      call('place', p);
+      message(`回せない：${r.error}`);
+      return;
+    }
+    if (r.warning) message(r.warning, 'warn');
+    const now = call('state').board.find((q) => q.x === p.x && q.y === p.y);
+    if (now) openTapMenu(now); else closeTapMenu();
+  }));
+  $('tap-close').addEventListener('click', closeTapMenu);
+}
+function tap(ev) {
+  if (replay) { stopReplay(); drawBoard(); return; }
   if (!state) return;
+  const [x, y] = cellOf(ev);
+  if (x < 0 || x >= W || y < 0 || y >= SHOW_H) return;
+  message('');
+  closeTapMenu();
+  if (state.stopped) { message('成績付けのあとで止まっている間は、盤を替えられない'); return; }
+  try {
+    const sh = state.shadows.find((t) => t.x === x && t.y === y);
+    const on = state.board.find((t) => trapCells(t).some(([cx, cy]) => cx === x && cy === y));
+    if (sh) {
+      const r = call('restore_shadow', sh);
+      if (!r.ok) message(`置き直せない：${r.error}`);
+    } else if (on) {
+      openTapMenu(on);
+    } else {
+      const r = call('place', { ...selectedTrap(), x, y });
+      if (!r.ok) message(`置けない：${r.error}`);
+      else if (r.warning) message(r.warning, 'warn');
+    }
+  } catch (e) { message(e.message); }
+  refresh();
+}
+board.addEventListener('pointerdown', (ev) => {
+  if (ev.pointerType === 'mouse') { mouseDown(ev); return; }
+  touchStart = [ev.clientX, ev.clientY, ev.pointerId];
+});
+board.addEventListener('pointerup', (ev) => {
+  if (ev.pointerType === 'mouse' || !touchStart || touchStart[2] !== ev.pointerId) return;
+  const moved = Math.hypot(ev.clientX - touchStart[0], ev.clientY - touchStart[1]);
+  touchStart = null;
+  if (moved < 10) tap(ev);
+});
+board.addEventListener('pointercancel', () => { touchStart = null; });
+board.addEventListener('contextmenu', (ev) => ev.preventDefault());
+// カーソルのマスに、選んでいる罠の形を出し、盤の右に置けるかと罠の名前を出す（マウスだけ）
+board.addEventListener('pointermove', (ev) => {
+  if (!state || ev.pointerType !== 'mouse') return;
   const [x, y] = cellOf(ev);
   if (hover && hover[0] === x && hover[1] === y) return;
   hover = (x >= 0 && x < W && y >= 0 && y < SHOW_H) ? [x, y] : null;
   if (!replay) drawBoard();
   showCursorInfo();
 });
-board.addEventListener('mouseleave', () => {
+board.addEventListener('pointerleave', () => {
+  if (!hover) return;
   hover = null;
   if (state && !replay) drawBoard();
   showCursorInfo();
@@ -924,7 +1015,7 @@ function startTrials() {
   const seeds = Array.from({ length: n }, (_, i) => job.base + i + 1);
   for (let k = 0; k < w; k++) {
     const part = seeds.filter((_, i) => i % w === k);
-    const wk = new Worker('worker.js?v=f8f95cf901');
+    const wk = new Worker('worker.js?v=869f01cdb9');
     wk.onmessage = (ev) => {
       if (trialJob !== job) return;
       const m = ev.data;
@@ -1058,6 +1149,8 @@ function drawTrials() {
 
 function drawTrialChart(job, firsts, a0, a1) {
   const cv = $('trial-chart');
+  // 欄の幅に合わせる（760px まで）
+  cv.width = Math.max(280, Math.min(760, $('trials').clientWidth - 4));
   const g = cv.getContext('2d');
   const L = 44, R = 12, T = 10, B = 26, Wd = cv.width - L - R, Ht = cv.height - T - B;
   const X = (a) => L + ((a - a0) / Math.max(1, a1 - a0)) * Wd, Y = (v) => T + (1 - v) * Ht;
@@ -1106,6 +1199,7 @@ function openTrial(i) {
 }
 
 $('btn-trials').addEventListener('click', guard(startTrials));
+$('game-toggle').addEventListener('click', () => $('game-group').classList.toggle('open'));
 $('btn-trials-stop').addEventListener('click', () => finishTrials());
 
 // ---------------------------------------------------------------- 場面の保存（仕様 15）
@@ -1174,5 +1268,15 @@ $('btn-scene-del').addEventListener('click', guard(() => {
   drawScenes();
   message(`「${s.name}」を消した`, 'info');
 }));
+
+// 狭い画面と広い画面を行き来したとき（仕様 16 の 1 節）
+narrow.addEventListener('change', () => {
+  const tab = currentTab;
+  applyDetail();
+  if (lastSummary) showSummary(lastSummary);
+  drawHistory();
+  showTab(detail || (tab !== 'pop' && tab !== 'parents') ? tab : 'night');
+  if (trialResult) drawTrials();
+});
 
 start();
