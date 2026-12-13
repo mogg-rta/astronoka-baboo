@@ -107,7 +107,7 @@ canvas {
 .top input[type=number] { width: 4em; }
 .top .game .row:first-child { margin-top: 0; }
 .top .game .row:last-child { margin-bottom: 0; }
-.new-game { width: 8.5em; margin-right: 0.4em; white-space: nowrap; font-weight: 600; }
+.new-game { width: 10em; margin-right: 0.4em; white-space: nowrap; font-weight: 600; }
 #btn-until { background: var(--accent-soft); border-color: #b9dccd; color: var(--accent-dark); }
 #btn-until:hover { background: #d4ebe1; }
 .over { color: var(--bad); font-weight: 600; }
@@ -209,3 +209,17 @@ details.unused { margin-top: 10px; font-size: 12px; color: var(--muted); }
 
 /* 集団の表の今晩来る印 */
 .come { margin-left: 4px; font-size: 10px; background: var(--bad); color: #fff; border-radius: 999px; padding: 0 6px; }
+
+/* 千回試す（仕様 14）の結果 */
+.trial-progress { color: var(--text); font-variant-numeric: tabular-nums; }
+.trial-note { color: var(--muted); font-size: 12px; margin: 2px 0 6px; }
+.trial-table { width: auto; border-collapse: collapse; margin: 6px 0; font-variant-numeric: tabular-nums; }
+.trial-table th, .trial-table td { border: 1px solid var(--line); padding: 3px 8px; text-align: right; }
+.trial-table th { background: #f5f7f9; font-weight: 600; text-align: center; }
+.trial-table td:first-child { text-align: left; }
+#trial-chart { display: block; margin: 4px 0; }
+.bar-row { display: flex; align-items: center; gap: 8px; margin: 3px 0; font-variant-numeric: tabular-nums; }
+.bar-name { width: 4.5em; }
+.bar { display: inline-block; height: 12px; background: var(--accent); border-radius: 3px; min-width: 2px; }
+/* 場面の行の頭を、ほかの行のボタンと同じ幅にそろえる */
+.row-head { display: inline-block; width: 10em; margin-right: 0.4em; color: var(--text); font-weight: 600; text-align: center; }

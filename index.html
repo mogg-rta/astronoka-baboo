@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <title>Astronoka Baboo Simulator</title>
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<link rel="stylesheet" href="style.css?v=928d7c6d98">
+<link rel="stylesheet" href="style.css?v=f8f95cf901">
 </head>
 <body>
 <header class="app-header">
@@ -36,17 +36,32 @@
     <!-- まとめて進めるとゲーム（1 つの箱にまとめ、罠の上へ） -->
     <div class="group game">
       <div class="row small">
+        <button id="btn-new" class="new-game">新しいゲーム</button>
+        <label title="新しいゲームを始めるときの乱数シード値">乱数シード値 <input type="number" id="seed" value="1" style="width:8em"></label>
+        <label title="印を付けると、新しいゲームでこの値をそのまま使う。外すと新しいゲームのたびに取り直す"><input type="checkbox" id="opt-seed-fixed"> 固定する</label>
+        <label title="印を付けて「戻る」を押すと、戻った朝から先の運が変わる。外すと、置き方を変えなければ同じ結果になる"><input type="checkbox" id="opt-reroll"> 戻ったら運を振り直す</label>
+      </div>
+      <!-- 場面の保存（仕様 15）：その朝の群れ・盤・日付・運に名前を付けてブラウザに残す -->
+      <div class="row small">
+        <span class="row-head">場面</span><select id="scene" title="保存した場面。呼び出すと、その朝の群れ・盤・日付・運に替わる"></select>
+        <button id="btn-scene-load">呼び出す</button>
+        <button id="btn-scene-save" title="今の朝の群れ・盤・日付・運を、名前を付けてこのブラウザに残す">今の場面を保存</button>
+        <button id="btn-scene-del">消す</button>
+      </div>
+      <div class="row small">
         <button id="btn-until" class="new-game">まとめて進める</button>
         <label><input type="number" id="to-year" min="1" max="99" value="1"> 年</label>
         <label><input type="number" id="to-month" min="1" max="6" value="2"> 月</label>
         <label><input type="number" id="to-day" min="1" max="28" value="1"> 日の朝まで</label>
         <label title="日付まで進めるとき、本番で 1 匹でも畑に着いた日のあとで止める"><input type="checkbox" id="opt-ate" checked> 突破された日で止める</label>
       </div>
+      <!-- 突破率を計算する（仕様 14）：今の朝から、運だけを替えて「まとめて進める」の日付まで何度も進める -->
       <div class="row small">
-        <button id="btn-new" class="new-game">新しいゲーム</button>
-        <label title="新しいゲームを始めるときの乱数シード値">乱数シード値 <input type="number" id="seed" value="1" style="width:8em"></label>
-        <label title="印を付けると、新しいゲームでこの値をそのまま使う。外すと新しいゲームのたびに取り直す"><input type="checkbox" id="opt-seed-fixed"> 固定する</label>
-        <label title="印を付けて「戻る」を押すと、戻った朝から先の運が変わる。外すと、置き方を変えなければ同じ結果になる"><input type="checkbox" id="opt-reroll"> 戻ったら運を振り直す</label>
+        <button id="btn-trials" class="new-game" title="今の朝から、盤と群れはそのままで運だけを替えて、上の行の日付の朝まで何度も進める。結果は「突破率」のタブに出す">突破率を計算する</button>
+        <label>試行回数 <select id="trial-n"><option value="100" selected>100 回</option><option value="300">300 回</option><option value="1000">1000 回</option></select></label>
+        <label title="印を付けると、押すたびに同じ運で試す（i 回目はいつも同じ運）。置き方だけを比べるときに使う。外すと押すたびに運を取り直す"><input type="checkbox" id="opt-trial-fixed"> 運を固定する</label>
+        <button id="btn-trials-stop" hidden>止める</button>
+        <span id="trial-progress" class="trial-progress"></span>
       </div>
     </div>
     <div class="group">
@@ -85,6 +100,7 @@
     <button data-tab="night" class="on">来た日の結果</button>
     <button data-tab="tonight">今日来るバブー</button>
     <button data-tab="history">来た日の一覧</button>
+    <button data-tab="trials">突破率</button>
     <!-- 詳しい表示のときだけ出す（ふだんの表示を軽く） -->
     <button data-tab="pop" class="detail-only">集団</button>
     <button data-tab="parents" id="tab-parents" class="detail-only">次の親</button>
@@ -99,8 +115,9 @@
     </div>
     <div class="pane" id="pane-history" hidden><div id="history"></div></div>
     <div class="pane" id="pane-parents" hidden><div id="parents"></div></div>
+    <div class="pane" id="pane-trials" hidden><div id="trials"><p class="empty">まだ試していない。右上の「突破率を計算する」で、今の朝から運だけを替えて何度も進める</p></div></div>
   </div>
 </section>
-<script type="module" src="app.js?v=928d7c6d98"></script>
+<script type="module" src="app.js?v=f8f95cf901"></script>
 </body>
 </html>

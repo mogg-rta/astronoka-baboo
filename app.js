@@ -1,5 +1,5 @@
 // バブー戦の道具の画面。計算は WASM（crates/web）に JSON の命令を送って行う（仕様 11）
-import { TRAP_NAMES, TRAP_SHORT, TRAP_ROWS, GROUPS, ACTIONS, GENE_SECTIONS, GENE_UNUSED, GENE_HELP, REASONS } from './names.js?v=928d7c6d98';
+import { TRAP_NAMES, TRAP_SHORT, TRAP_ROWS, GROUPS, ACTIONS, GENE_SECTIONS, GENE_UNUSED, GENE_HELP, REASONS } from './names.js?v=f8f95cf901';
 
 const $ = (id) => document.getElementById(id);
 const enc = new TextEncoder(), dec = new TextDecoder();
@@ -46,11 +46,11 @@ function message(text, kind = 'err') {
 }
 
 async function start() {
-  const bin = await fetch('baboo_web.wasm?v=928d7c6d98').then((r) => r.arrayBuffer());
+  const bin = await fetch('baboo_web.wasm?v=f8f95cf901').then((r) => r.arrayBuffer());
   wasm = (await WebAssembly.instantiate(bin, {})).instance;
   let text;
   try {
-    const r = await fetch('gamedata.json?v=928d7c6d98');
+    const r = await fetch('gamedata.json?v=f8f95cf901');
     if (!r.ok) throw new Error();
     text = await r.text();
   } catch {
@@ -67,6 +67,7 @@ async function start() {
   call('set_record', { on: true });
   message(skipQuiet());
   drawTemplates();
+  drawScenes();
   refresh();
 }
 
@@ -430,16 +431,18 @@ function actionPick(values, members) {
 function drawPop() {
   const t = $('pop-table');
   const groups = GROUPS.map(([, full], i) => `<th title="${full} の前で選ぶ行動">${GROUP_WORDS[i]}</th>`).join('');
-  let html = `<tr><th>席</th><th>番号</th><th title="ビットがいちばん多い初めの個体と、その割合">血筋</th><th>成績</th>${groups}</tr>`;
+  let html = `<tr><th>席</th><th>番号</th><th title="ビットが多い初めの個体と、その割合（2 番目まで）">血筋</th><th>成績</th>${groups}</tr>`;
   for (const p of state.pop) {
-    const share = Math.round((p.shares[p.founder] / 528) * 100);
+    // 血筋：ビットがいちばん多い初めの個体と、2 番目（いれば）
+    const order = p.shares.map((c, k) => [c, k]).filter(([c]) => c > 0).sort((x, y) => y[0] - x[0] || x[1] - y[1]);
+    const line = order.slice(0, 2).map(([c, k]) => `${k}（${Math.round((c / 528) * 100)}%）`).join('・');
     const acts = GROUPS.map(([, , m]) => {
       const a = actionPick(p.values, m);
       return a.length === 1 ? `<td class="a-${a[0]}">${ACT_WORDS[a[0]]}</td>` : `<td title="同じ値。乱数で決まる">${a.map((x) => ACT_WORDS[x]).join('か')}</td>`;
     }).join('');
     const cls = [p.slot === selected ? 'sel' : '', state.parents.includes(p.slot) ? 'parent' : ''].join(' ');
     const come = p.slot < (state.tonight || 0) ? `<span class="come" title="今日 ${p.slot + 1} 匹目に来る">来る</span>` : '';
-    html += `<tr class="${cls}" data-slot="${p.slot}"><td>${p.slot + 1}${come}</td><td>${p.id}</td><td>${p.founder}（${share}%）</td><td>${p.fitness}</td>${acts}</tr>`;
+    html += `<tr class="${cls}" data-slot="${p.slot}"><td>${p.slot + 1}${come}</td><td>${p.id}</td><td>${line}</td><td>${p.fitness}</td>${acts}</tr>`;
   }
   t.innerHTML = html;
   t.querySelectorAll('tr[data-slot]').forEach((tr) => tr.addEventListener('click', () => { selected = Number(tr.dataset.slot); drawPop(); drawDetail(); }));
@@ -478,7 +481,7 @@ let currentTab = 'night';
 function showTab(name) {
   currentTab = name;
   document.querySelectorAll('.tabs button').forEach((b) => b.classList.toggle('on', b.dataset.tab === name));
-  for (const n of ['night', 'tonight', 'pop', 'history', 'parents']) $(`pane-${n}`).hidden = n !== name;
+  for (const n of ['night', 'tonight', 'pop', 'history', 'parents', 'trials']) $(`pane-${n}`).hidden = n !== name;
 }
 document.querySelectorAll('.tabs button').forEach((b) => b.addEventListener('click', () => showTab(b.dataset.tab)));
 
@@ -884,5 +887,292 @@ document.addEventListener('keydown', (ev) => {
     trapChanged();
   }
 });
+
+// ---------------------------------------------------------------- 千回試す（仕様 14）
+
+// 行動の番号（仕様 07 の 10.1）を言葉の欄に：0 まっすぐ、1 跳び越す、2 まわり道、4 押す、5〜7 壊す
+const ACT_COLS = ['まっすぐ', '跳び越す', 'まわり道', '押す', '壊す'];
+function actCol(a) { return a <= 2 ? a : a === 4 ? 3 : 4; }
+const absDay = (y, d) => y * 168 + d;
+const dateOfAbs = (a) => shortDate(Math.floor(a / 168), a % 168);
+const pct = (x, n) => (n ? `${Math.round((100 * x) / n)}%` : '―');
+
+let trialJob = null;   // 回している千回 { workers, runs, n, ... }
+let trialResult = null; // 出している結果
+
+function targetDate() {
+  return [Number($('to-year').value) - 1, (Number($('to-month').value) - 1) * 28 + Number($('to-day').value) - 1];
+}
+
+function startTrials() {
+  if (trialJob) return;
+  if (state.stopped) { message('成績付けのあとで止まっている間は試せない'); return; }
+  const [ty, td] = targetDate();
+  if (absDay(ty, td) <= absDay(state.year, state.day)) { message('上の日付が今日より前。「まとめて進める」の日付を先にする'); return; }
+  const n = Number($('trial-n').value);
+  const scene = call('scene');
+  // 並べる数：論理コアの数から 1 つ残し、4 まで
+  const w = Math.max(1, Math.min(4, (navigator.hardwareConcurrency || 2) - 1));
+  const job = {
+    scene, n, runs: [], doneWorkers: 0, workers: [], t0: performance.now(),
+    from: [state.year, state.day], to: [ty, td],
+    board: state.board.map(({ no, x, y, dir }) => ({ no, x, y, dir })), autoReplace: state.auto_replace,
+  };
+  trialJob = job;
+  // i 回目の運は 種の元 base ＋ i。運を固定するときは base 0（i 回目はいつも種 i）、外すと押すたびに取り直す
+  job.base = $('opt-trial-fixed').checked ? 0 : Math.floor(Math.random() * 2 ** 40);
+  const seeds = Array.from({ length: n }, (_, i) => job.base + i + 1);
+  for (let k = 0; k < w; k++) {
+    const part = seeds.filter((_, i) => i % w === k);
+    const wk = new Worker('worker.js?v=f8f95cf901');
+    wk.onmessage = (ev) => {
+      if (trialJob !== job) return;
+      const m = ev.data;
+      if (m.error) { finishTrials(`試せなかった：${m.error}`); return; }
+      if (m.runs) job.runs.push(...m.runs.map((r) => ({ ...r, i: r.seed - job.base })));
+      if (m.done) job.doneWorkers++;
+      $('trial-progress').textContent = `${job.runs.length} / ${n} 回`;
+      if (job.doneWorkers === w) finishTrials();
+    };
+    wk.onerror = (e) => { if (trialJob === job) finishTrials(`試せなかった：${e.message}`); };
+    wk.postMessage({ scene, seeds: part, year: ty, day: td });
+    job.workers.push(wk);
+  }
+  $('btn-trials').disabled = true;
+  $('btn-trials-stop').hidden = false;
+  $('trial-progress').textContent = `0 / ${n} 回`;
+}
+
+function finishTrials(err) {
+  const job = trialJob;
+  if (!job) return;
+  for (const wk of job.workers) wk.terminate();
+  trialJob = null;
+  $('btn-trials').disabled = false;
+  $('btn-trials-stop').hidden = true;
+  const sec = ((performance.now() - job.t0) / 1000).toFixed(1);
+  if (err) { message(err); $('trial-progress').textContent = ''; return; }
+  job.runs.sort((a, b) => a.i - b.i);
+  const stopped = job.runs.length < job.n;
+  $('trial-progress').textContent = `${job.runs.length} 回（${sec} 秒）${stopped ? '、途中で止めた' : ''}`;
+  if (!job.runs.length) return;
+  trialResult = job;
+  drawTrials();
+  showTab('trials');
+}
+
+// 1 本の初めて突破された日（無ければ null）
+function firstBreach(r) {
+  const x = r.nights.find((q) => q[2] > 0);
+  return x ? x[0] : null;
+}
+
+function drawTrials() {
+  const job = trialResult;
+  if (!job) return;
+  const runs = job.runs, n = runs.length;
+  const a0 = absDay(...job.from), a1 = absDay(...job.to);
+  const firsts = runs.map(firstBreach);
+  const broken = firsts.filter((x) => x !== null).sort((x, y) => x - y);
+  const safe = n - broken.length;
+  const boardText = job.board.length ? job.board.map((t) => `${TRAP_NAMES[t.no]}（${t.x},${t.y}）`).join('、') : '罠なし';
+  let html = `<div class="night-head">${shortDate(...job.from)} の朝から ${shortDate(...job.to)} の朝まで、運だけを替えて ${n} 回</div>`;
+  html += `<div class="trial-note">盤：${boardText}。毎朝置き直す：${job.autoReplace ? 'あり' : 'なし'}</div>`;
+
+  // 1. 初めて突破されるまで
+  html += '<h3>1. 初めて突破されるまで</h3>';
+  if (broken.length) {
+    const days = broken.map((x) => x - a0);
+    const mean = days.reduce((s, x) => s + x, 0) / days.length;
+    const med = broken[Math.floor((broken.length - 1) / 2)];
+    html += `<div>突破された ${broken.length} 回（${pct(broken.length, n)}）。いちばん早い ${dateOfAbs(broken[0])}、真ん中 ${dateOfAbs(med)}、平均 ${mean.toFixed(1)} 日目</div>`;
+  }
+  html += `<div>最後まで無傷 <span class="${safe ? 'res-good' : ''}">${safe} 回（${pct(safe, n)}）</span></div>`;
+  // 月の初めごとの無傷の率
+  const marks = [];
+  for (let a = Math.ceil(a0 / 28) * 28; a <= a1; a += 28) if (a > a0) marks.push(a);
+  if (marks.length) {
+    html += '<table class="trial-table"><tr><th>日付の朝</th>' + marks.map((a) => `<th>${dateOfAbs(a)}</th>`).join('') + '</tr>';
+    html += '<tr><td>無傷の率</td>' + marks.map((a) => `<td>${pct(firsts.filter((x) => x === null || x >= a).length, n)}</td>`).join('') + '</tr></table>';
+  }
+
+  // 2. 無傷の率の図
+  html += '<h3>2. 無傷の率</h3><canvas id="trial-chart" width="760" height="220"></canvas>';
+  html += '<div class="trial-note">その日の朝までに一度も突破されていない回の割合</div>';
+
+  // 3. 残った血筋
+  const lines = {};
+  for (const r of runs) {
+    const set = [...new Set(r.founders)];
+    const k = set.length === 1 ? `${set[0]} 番` : 'まざり';
+    lines[k] = (lines[k] || 0) + 1;
+  }
+  html += `<h3>3. ${shortDate(...job.to)} の朝に群れに残った血筋</h3>`;
+  html += '<div class="trial-bars">' + Object.entries(lines).sort((x, y) => y[1] - x[1]).map(([k, c]) =>
+    `<div class="bar-row"><span class="bar-name">${k}</span><span class="bar" style="width:${(300 * c) / n}px"></span><span>${c} 回（${pct(c, n)}）</span></div>`).join('') + '</div>';
+  html += '<div class="trial-note">18 体がみな同じ初めの個体の血筋なら、その番号。2 つ以上がいれば、まざり</div>';
+
+  // 4. 突破の仕方
+  const byTrap = {};
+  let noChoice = 0;
+  for (const r of runs) {
+    if (firstBreach(r) === null) continue;
+    if (!r.acts.length) noChoice++;
+    for (const [no, act, c] of r.acts) {
+      const row = byTrap[no] || (byTrap[no] = [0, 0, 0, 0, 0]);
+      row[actCol(act)] += c;
+    }
+  }
+  html += '<h3>4. 突破の仕方</h3>';
+  const rows = Object.entries(byTrap).sort((x, y) => Number(x[0]) - Number(y[0]));
+  if (rows.length) {
+    html += '<table class="trial-table"><tr><th>罠</th><th>選んだ回数</th>' + ACT_COLS.map((w) => `<th>${w}</th>`).join('') + '</tr>';
+    for (const [no, row] of rows) {
+      const tot = row.reduce((s, x) => s + x, 0);
+      html += `<tr><td>${TRAP_NAMES[no]}</td><td>${tot}</td>` + row.map((x) => `<td>${x ? pct(x, tot) : ''}</td>`).join('') + '</tr>';
+    }
+    html += '</table>';
+  }
+  html += `<div class="trial-note">初めて突破された日の、畑に着いた本番の勝負で、罠の前で選んだ行動。${noChoice ? `罠の前で行動を選ばずに着いた回が ${noChoice}。` : ''}${broken.length ? '' : '突破された回が無い。'}</div>`;
+
+  // 5. 1 回分を開く
+  const pick = [];
+  if (broken.length) {
+    const at = (x) => runs[firsts.indexOf(x)];
+    pick.push(['いちばん早く突破された回', at(broken[0])]);
+    pick.push(['真ん中の日に突破された回', at(broken[Math.floor((broken.length - 1) / 2)])]);
+    pick.push(['いちばん遅く突破された回', at(broken[broken.length - 1])]);
+  }
+  if (safe) pick.push(['最後まで無傷だった回', runs[firsts.indexOf(null)]]);
+  html += '<h3>5. 1 回分を開く</h3><div class="trial-note">その回の運で、試した朝に戻る。「次の日」や「まとめて進める」で同じ道をたどる。戻るは使えなくなる</div>';
+  html += pick.map(([w, r]) => {
+    const f = firstBreach(r);
+    return `<div class="list-item trial-open" data-i="${r.i}">${w}：${r.i} 回目（${f === null ? '無傷' : `${dateOfAbs(f)} に突破`}）</div>`;
+  }).join('');
+  html += `<div class="row small">回目を選んで開く <input type="number" id="trial-seed" min="1" max="${job.n}" value="1" style="width:6em"> <button id="btn-trial-open">開く</button></div>`;
+  $('trials').innerHTML = html;
+  drawTrialChart(job, firsts, a0, a1);
+  $('trials').querySelectorAll('.trial-open').forEach((el) => el.addEventListener('click', guard(() => openTrial(Number(el.dataset.i)))));
+  $('btn-trial-open').addEventListener('click', guard(() => openTrial(Number($('trial-seed').value))));
+}
+
+function drawTrialChart(job, firsts, a0, a1) {
+  const cv = $('trial-chart');
+  const g = cv.getContext('2d');
+  const L = 44, R = 12, T = 10, B = 26, Wd = cv.width - L - R, Ht = cv.height - T - B;
+  const X = (a) => L + ((a - a0) / Math.max(1, a1 - a0)) * Wd, Y = (v) => T + (1 - v) * Ht;
+  g.clearRect(0, 0, cv.width, cv.height);
+  g.font = '11px sans-serif';
+  g.strokeStyle = '#e2e6eb'; g.fillStyle = '#66727f'; g.lineWidth = 1;
+  for (const v of [0, 0.25, 0.5, 0.75, 1]) {
+    g.beginPath(); g.moveTo(L, Y(v)); g.lineTo(L + Wd, Y(v)); g.stroke();
+    g.textAlign = 'right'; g.fillText(`${v * 100}%`, L - 4, Y(v) + 4);
+  }
+  // 月の初めの目盛り。数が多いときは間引く
+  const marks = [];
+  for (let a = Math.ceil(a0 / 28) * 28; a <= a1; a += 28) marks.push(a);
+  const step = Math.ceil(marks.length / 12);
+  g.textAlign = 'center';
+  marks.forEach((a, i) => {
+    g.beginPath(); g.moveTo(X(a), T); g.lineTo(X(a), T + Ht); g.stroke();
+    if (i % step === 0) g.fillText(a % 168 === 0 ? `${a / 168 + 1}年1/1` : `${Math.floor((a % 168) / 28) + 1}/1`, X(a), T + Ht + 16);
+  });
+  // 無傷の率：その日の朝までに突破されていない回
+  g.strokeStyle = '#1f8a4c'; g.lineWidth = 2;
+  g.beginPath();
+  const n = job.runs.length;
+  for (let a = a0; a <= a1; a++) {
+    const v = firsts.filter((x) => x === null || x >= a).length / n;
+    if (a === a0) g.moveTo(X(a), Y(v)); else g.lineTo(X(a), Y(v));
+  }
+  g.stroke();
+}
+
+// 1 回分を開く：試した朝の場面を呼び出し、その回の運にする
+function openTrial(i) {
+  const job = trialResult;
+  if (!job || !(i >= 1 && i <= job.n)) { message('その回目は無い'); return; }
+  if (state.stopped) { message('成績付けのあとで止まっている間は開けない'); return; }
+  call('load_scene', { scene: job.scene });
+  call('reroll', { seed: job.base + i });
+  call('set_record', { on: true });
+  history.length = 0;
+  drawHistory();
+  showSummary(null);
+  const err = skipQuiet();
+  const r = job.runs.find((q) => q.i === i);
+  const f = r ? firstBreach(r) : null;
+  message(err || `${i} 回目の運で ${shortDate(...job.from)} の朝に戻した${r ? `（${f === null ? '最後まで無傷' : `${dateOfAbs(f)} に突破される`}）` : ''}`, 'info');
+}
+
+$('btn-trials').addEventListener('click', guard(startTrials));
+$('btn-trials-stop').addEventListener('click', () => finishTrials());
+
+// ---------------------------------------------------------------- 場面の保存（仕様 15）
+
+// 保存の形：{ v: 1, list: [{ name, year, day, saved, scene }] }。scene は WASM の場面の JSON（中に自分の版を持つ）。
+// 中身が丸ごと読めないときは、上書きして消さないよう保存を止める（型と同じ）
+const SCENE_KEY = 'baboo-scenes', SCENE_LIST_VERSION = 1;
+let sceneBroken = false;
+function myScenes() {
+  sceneBroken = false;
+  const text = localStorage.getItem(SCENE_KEY);
+  if (!text) return [];
+  try {
+    const d = JSON.parse(text);
+    if (d && d.v === SCENE_LIST_VERSION && Array.isArray(d.list)) return d.list;
+  } catch { /* 下で知らせる */ }
+  sceneBroken = true;
+  return [];
+}
+function setMyScenes(list) { localStorage.setItem(SCENE_KEY, JSON.stringify({ v: SCENE_LIST_VERSION, list })); }
+function drawScenes(select) {
+  const esc = (t) => t.replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`);
+  const list = myScenes();
+  $('scene').innerHTML = list.length
+    ? list.map((s, i) => `<option value="${i}">${esc(String(s.name))}（${shortDate(s.year, s.day)}）</option>`).join('')
+    : '<option value="">（保存した場面は無い）</option>';
+  if (select !== undefined) $('scene').value = String(select);
+  const has = list.length > 0;
+  $('btn-scene-load').disabled = !has;
+  $('btn-scene-del').disabled = !has;
+  if (sceneBroken) message('保存した場面を読めない。場面の保存と消すは止めている', 'warn');
+}
+$('btn-scene-save').addEventListener('click', guard(() => {
+  if (state.stopped) { message('成績付けのあとで止まっている間は保存できない'); return; }
+  const list = myScenes();
+  if (sceneBroken) { message('保存した場面を読めないので、上書きしないよう保存を止めている'); return; }
+  const name = (prompt('場面の名前', `${shortDate(state.year, state.day)} の場面`) || '').trim();
+  if (!name) return;
+  const at = list.findIndex((s) => s && s.name === name);
+  if (at >= 0 && !confirm(`「${name}」はもうある。上書きしますか`)) return;
+  const s = { name, year: state.year, day: state.day, saved: new Date().toISOString(), scene: call('scene') };
+  if (at >= 0) list[at] = s; else list.push(s);
+  try { setMyScenes(list); } catch { message('ブラウザの保存の場所が足りない。古い場面を消してください'); return; }
+  drawScenes(at >= 0 ? at : list.length - 1);
+  message(`「${name}」を保存した`, 'info');
+}));
+$('btn-scene-load').addEventListener('click', guard(() => {
+  const s = myScenes()[Number($('scene').value)];
+  if (!s) return;
+  if (state.stopped) { message('成績付けのあとで止まっている間は呼び出せない'); return; }
+  call('load_scene', { scene: s.scene });
+  call('set_record', { on: true });
+  history.length = 0;
+  drawHistory();
+  showSummary(null);
+  message(`「${s.name}」を呼び出した（${shortDate(s.year, s.day)} の朝。これより前には戻れない）`, 'info');
+}));
+$('btn-scene-del').addEventListener('click', guard(() => {
+  const list = myScenes();
+  if (sceneBroken) { message('保存した場面を読めないので、消すのを止めている'); return; }
+  const i = Number($('scene').value);
+  const s = list[i];
+  if (!s || !confirm(`「${s.name}」を消しますか`)) return;
+  list.splice(i, 1);
+  setMyScenes(list);
+  drawScenes();
+  message(`「${s.name}」を消した`, 'info');
+}));
 
 start();
