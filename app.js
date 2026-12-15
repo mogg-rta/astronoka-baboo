@@ -1,5 +1,5 @@
 // バブー戦の道具の画面。計算は WASM（crates/web）に JSON の命令を送って行う（仕様 11）
-import { TRAP_NAMES, TRAP_SHORT, TRAP_ROWS, GROUPS, ACTIONS, GENE_SECTIONS, GENE_UNUSED, GENE_HELP, REASONS } from './names.js?v=869f01cdb9';
+import { TRAP_NAMES, TRAP_SHORT, TRAP_ROWS, GROUPS, ACTIONS, GENE_SECTIONS, GENE_UNUSED, GENE_HELP, REASONS } from './names.js?v=b570bba17b';
 
 const $ = (id) => document.getElementById(id);
 const enc = new TextEncoder(), dec = new TextDecoder();
@@ -46,11 +46,11 @@ function message(text, kind = 'err') {
 }
 
 async function start() {
-  const bin = await fetch('baboo_web.wasm?v=869f01cdb9').then((r) => r.arrayBuffer());
+  const bin = await fetch('baboo_web.wasm?v=b570bba17b').then((r) => r.arrayBuffer());
   wasm = (await WebAssembly.instantiate(bin, {})).instance;
   let text;
   try {
-    const r = await fetch('gamedata.json?v=869f01cdb9');
+    const r = await fetch('gamedata.json?v=b570bba17b');
     if (!r.ok) throw new Error();
     text = await r.text();
   } catch {
@@ -65,6 +65,7 @@ async function start() {
   buildTiles();
   applyDetail();
   call('set_record', { on: true });
+  loadSchedule();
   message(skipQuiet());
   drawTemplates();
   drawScenes();
@@ -85,6 +86,11 @@ function shortDate(y, d) { return `${y + 1} 年 ${Math.floor(d / 28) + 1}/${(d %
 function refresh() {
   state = call('state');
   $('date').textContent = `${dateText(state.year, state.day)} の朝`;
+  if (state.switched) {
+    const w = state.switched;
+    $('date').insertAdjacentHTML('beforeend', `<span class="switched${w.ok ? '' : ' bad'}">予定表：${esc(w.name)}${w.ok ? '' : '（置けない罠があり、替えていない）'}</span>`);
+  }
+  drawSchedule();
   // 進めるボタンに今晩来る数を添える（朝に双眼鏡で覗くのと同じ）
   $('btn-night').textContent = state.tonight ? `次の日（${state.tonight} 匹来る）` : '次の日';
   $('btn-back').disabled = !state.mornings;
@@ -798,6 +804,7 @@ function drawTemplates(select) {
   if (select) $('tpl').value = select;
   $('btn-tpl-del').disabled = !$('tpl').value.startsWith('u');
   if (tplBroken) message('保存した型を読めない。型の保存と消すは止めている', 'warn');
+  schedDrawn = '';
 }
 function chosenTemplate() {
   const v = $('tpl').value;
@@ -839,6 +846,109 @@ $('btn-tpl-del').addEventListener('click', guard(() => {
   setMyTemplates(list);
   drawTemplates();
   message(`「${t.name}」を消した`, 'info');
+}));
+
+// 予定表（仕様 17）：日付ごとに型を切り替える。道具が持ち、ブラウザにも保存する。保存の形：{ v: 1, on, rows: [{ year, day, name, traps }] }
+const SCHED_KEY = 'baboo-schedule', SCHED_VERSION = 1;
+let schedBroken = false;
+let schedDrawn = '';
+function esc(t) { return String(t).replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`); }
+function validRow(r) {
+  const int = (v, lo, hi) => Number.isInteger(v) && v >= lo && v <= hi;
+  return r && int(r.year, 0, 98) && int(r.day, 0, 167) && validTemplate({ name: r.name || '?', traps: r.traps });
+}
+// 保存した予定表を読んで道具に渡す。丸ごと読めないときは、上書きしないよう保存を止める
+function loadSchedule() {
+  schedBroken = false;
+  const text = localStorage.getItem(SCHED_KEY);
+  if (!text) return;
+  try {
+    const d = JSON.parse(text);
+    if (d && d.v === SCHED_VERSION && Array.isArray(d.rows)) {
+      call('set_schedule', { schedule: { on: !!d.on, rows: d.rows.filter(validRow) } });
+      return;
+    }
+  } catch { /* 下で知らせる */ }
+  schedBroken = true;
+  message('保存した予定表を読めない。予定表の保存は止めている', 'warn');
+}
+// 道具の今の予定表を保存する
+function saveSchedule() {
+  if (schedBroken) return;
+  const s = call('state').schedule;
+  localStorage.setItem(SCHED_KEY, JSON.stringify({ v: SCHED_VERSION, on: s.on, rows: s.rows }));
+}
+// 予定表を道具に渡して保存する。今日の行があれば、すぐ切り替わる
+function putSchedule(sc) {
+  const r = call('set_schedule', { schedule: sc });
+  saveSchedule();
+  if (r.switched) message(r.switched.ok ? `予定表で「${r.switched.name}」に替えた` : `予定表の「${r.switched.name}」は置けない罠があり、替えていない`, r.switched.ok ? 'info' : 'warn');
+}
+function allTemplates() {
+  return [...BUILTIN_TEMPLATES.map((t, i) => ({ v: `b${i}`, t, label: `${t.name}（組み込み）` })),
+    ...myTemplates().map((t, i) => ({ v: `u${i}`, t, label: t && t.name })).filter((x) => validTemplate(x.t))];
+}
+// 予定表の欄。中身が変わったときだけ描き直す（打っている途中の欄を消さないため）
+function drawSchedule() {
+  const s = state.schedule;
+  // 進めるボタンの横に、今どちらで進むかを出す
+  const on = s.on && s.rows.length > 0;
+  for (const el of document.querySelectorAll('.run-mode')) {
+    el.textContent = on ? `罠：予定表どおり（${s.rows.length} 行）` : '罠：今の配置のまま';
+    el.classList.toggle('on', on);
+  }
+  const key = JSON.stringify(s);
+  if (key === schedDrawn) return;
+  schedDrawn = key;
+  $('opt-schedule').checked = s.on;
+  document.querySelector('.schedule').classList.toggle('off', !s.on);
+  const tpls = allTemplates();
+  $('sched-rows').innerHTML = s.rows.map((r, i) => {
+    const key = (traps) => JSON.stringify(traps.map((q) => [q.no, q.x, q.y, q.dir]));
+    const same = tpls.find((x) => x.t.name === r.name && key(x.t.traps) === key(r.traps));
+    const opts = (same ? '' : `<option value="keep" selected>${esc(r.name)}（予定表の写し）</option>`)
+      + tpls.map((x) => `<option value="${x.v}"${same === x ? ' selected' : ''}>${esc(x.label)}</option>`).join('');
+    return `<div class="sched-row" data-i="${i}">
+      <input type="number" class="sy" min="1" max="99" value="${r.year + 1}"> 年
+      <input type="number" class="sm" min="1" max="6" value="${Math.floor(r.day / 28) + 1}"> 月
+      <input type="number" class="sd" min="1" max="28" value="${(r.day % 28) + 1}"> 日から
+      <select class="st">${opts}</select>
+      <button class="sx" title="この行を消す">消す</button></div>`;
+  }).join('') || '<span class="sched-note">行が無い。「行を足す」で、下の「型」で選んでいる型の行を足す（日付は明日か、最後の行の次の日）</span>';
+}
+// 欄の中身から予定表を作り直す
+function scheduleFromForm(skip = -1) {
+  const tpls = allTemplates();
+  const rows = [];
+  for (const el of $('sched-rows').querySelectorAll('.sched-row')) {
+    const i = Number(el.dataset.i);
+    if (i === skip) continue;
+    const old = state.schedule.rows[i];
+    const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, Math.round(Number(v)) || lo));
+    const year = clamp(el.querySelector('.sy').value, 1, 99) - 1;
+    const day = (clamp(el.querySelector('.sm').value, 1, 6) - 1) * 28 + clamp(el.querySelector('.sd').value, 1, 28) - 1;
+    const v = el.querySelector('.st').value;
+    const x = tpls.find((q) => q.v === v);
+    rows.push(x ? { year, day, name: x.t.name, traps: x.t.traps } : { year, day, name: old.name, traps: old.traps });
+  }
+  return { on: $('opt-schedule').checked, rows };
+}
+$('opt-schedule').addEventListener('change', guard(() => putSchedule(scheduleFromForm())));
+$('sched-rows').addEventListener('change', guard(() => putSchedule(scheduleFromForm())));
+$('sched-rows').addEventListener('click', (e) => {
+  if (!e.target.classList.contains('sx')) return;
+  guard(() => putSchedule(scheduleFromForm(Number(e.target.closest('.sched-row').dataset.i))))();
+});
+$('btn-sched-add').addEventListener('click', guard(() => {
+  const t = chosenTemplate();
+  if (!validTemplate(t)) { message('罠の欄の「型」で、足す型を選んでください'); return; }
+  // 日付は明日。今日より後の行があれば、最後の行の次の日（あとで欄で直す）。今日の分は「呼び出す」で替えればよいので、足したとたんに盤が替わらないようにする
+  const sc = scheduleFromForm();
+  let at = state.year * 168 + state.day + 1;
+  for (const r of sc.rows) at = Math.max(at, r.year * 168 + r.day + 1);
+  if (at >= 99 * 168) { message('これより後の日付には足せない'); return; }
+  sc.rows.push({ year: Math.floor(at / 168), day: at % 168, name: t.name, traps: t.traps });
+  putSchedule(sc);
 }));
 
 $('btn-restore').addEventListener('click', guard(() => { const r = call('restore_all'); message(`${r.restored} 個置き直した`, 'info'); }));
@@ -1008,6 +1118,7 @@ function startTrials() {
     scene, n, runs: [], doneWorkers: 0, workers: [], t0: performance.now(),
     from: [state.year, state.day], to: [ty, td],
     board: state.board.map(({ no, x, y, dir }) => ({ no, x, y, dir })), autoReplace: state.auto_replace,
+    schedule: state.schedule.on ? state.schedule.rows.filter((q) => q.year * 168 + q.day > state.year * 168 + state.day).map((q) => ({ abs: q.year * 168 + q.day, name: q.name })) : [],
   };
   trialJob = job;
   // i 回目の運は 種の元 base ＋ i。運を固定するときは base 0（i 回目はいつも種 i）、外すと押すたびに取り直す
@@ -1015,7 +1126,7 @@ function startTrials() {
   const seeds = Array.from({ length: n }, (_, i) => job.base + i + 1);
   for (let k = 0; k < w; k++) {
     const part = seeds.filter((_, i) => i % w === k);
-    const wk = new Worker('worker.js?v=869f01cdb9');
+    const wk = new Worker('worker.js?v=b570bba17b');
     wk.onmessage = (ev) => {
       if (trialJob !== job) return;
       const m = ev.data;
@@ -1069,6 +1180,7 @@ function drawTrials() {
   const boardText = job.board.length ? job.board.map((t) => `${TRAP_NAMES[t.no]}（${t.x},${t.y}）`).join('、') : '罠なし';
   let html = `<div class="night-head">${shortDate(...job.from)} の朝から ${shortDate(...job.to)} の朝まで、運だけを替えて ${n} 回</div>`;
   html += `<div class="trial-note">盤：${boardText}。毎朝置き直す：${job.autoReplace ? 'あり' : 'なし'}</div>`;
+  if (job.schedule && job.schedule.length) html += `<div class="trial-note">予定表：${esc(job.schedule.map((q) => `${shortDate(Math.floor(q.abs / 168), q.abs % 168)} ${q.name}`).join('、'))}</div>`;
 
   // 1. 初めて突破されるまで
   html += '<h3>1. 初めて突破されるまで</h3>';
@@ -1089,7 +1201,7 @@ function drawTrials() {
 
   // 2. 無傷の率の図
   html += '<h3>2. 無傷の率</h3><canvas id="trial-chart" width="760" height="220"></canvas>';
-  html += '<div class="trial-note">その日の朝までに一度も突破されていない回の割合</div>';
+  html += `<div class="trial-note">その日の朝までに一度も突破されていない回の割合${job.schedule && job.schedule.length ? '。橙の点線は、予定表で型を替えた朝' : ''}</div>`;
 
   // 3. 残った血筋
   const lines = {};
@@ -1170,6 +1282,14 @@ function drawTrialChart(job, firsts, a0, a1) {
     g.beginPath(); g.moveTo(X(a), T); g.lineTo(X(a), T + Ht); g.stroke();
     if (i % step === 0) g.fillText(a % 168 === 0 ? `${a / 168 + 1}年1/1` : `${Math.floor((a % 168) / 28) + 1}/1`, X(a), T + Ht + 16);
   });
+  // 予定表で型を替えた朝（仕様 17）：点線と型の名前
+  g.save();
+  g.strokeStyle = '#d9822b'; g.fillStyle = '#b8681c'; g.lineWidth = 1.5; g.setLineDash([4, 3]); g.textAlign = 'left';
+  (job.schedule || []).filter((q) => q.abs > a0 && q.abs <= a1).forEach((q, i) => {
+    g.beginPath(); g.moveTo(X(q.abs), T); g.lineTo(X(q.abs), T + Ht); g.stroke();
+    g.fillText(q.name, X(q.abs) + 3, T + 12 + (i % 3) * 13);
+  });
+  g.restore();
   // 無傷の率：その日の朝までに突破されていない回
   g.strokeStyle = '#1f8a4c'; g.lineWidth = 2;
   g.beginPath();
@@ -1252,6 +1372,7 @@ $('btn-scene-load').addEventListener('click', guard(() => {
   if (state.stopped) { message('成績付けのあとで止まっている間は呼び出せない'); return; }
   call('load_scene', { scene: s.scene });
   call('set_record', { on: true });
+  saveSchedule();
   history.length = 0;
   drawHistory();
   showSummary(null);

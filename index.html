@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <title>Astronoka Baboo Simulator</title>
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<link rel="stylesheet" href="style.css?v=869f01cdb9">
+<link rel="stylesheet" href="style.css?v=b570bba17b">
 </head>
 <body>
 <header class="app-header">
@@ -16,25 +16,10 @@
     <a href="https://github.com/mogg-rta/astronoka-baboo#使い方" target="_blank" rel="noopener">使い方</a>
   </nav>
 </header>
-<!-- 上の段：左に盤（その上に日付と進める）、右に罠 -->
+<!-- 上の段：いちばん上に進めるボタンと予定表を横長に、その下に左の盤と右の罠を同じ高さで並べる -->
 <main class="top">
-  <section class="board-col">
-    <!-- 盤を見ながら日を進めるので、日付と進めるボタンは盤のすぐ上に置く。知らせの高さは決めておき、日によって盤が動かないようにする -->
-    <div class="day-box">
-      <div class="date-bar"><span id="date" class="date">―</span><span class="day-btns"><button id="btn-back" class="back-btn" title="1 つ前の来る日の朝に戻る。群れ・盤・畑もその朝に戻る">戻る</button><button id="btn-night" class="main-btn" title="今日を進め、来ない日を飛ばして次に来る日の朝で止まる">次の日</button></span></div>
-      <div class="day-body">
-        <div id="message" class="message"></div>
-      </div>
-    </div>
-    <!-- カーソルのマスに置けるか・そこの罠は、盤のすぐ上に出す。高さを決めて盤が動かないようにする -->
-    <div id="cursor-info" class="cursor-info"></div>
-    <div id="tap-menu" class="tap-menu" hidden></div>
-    <canvas id="board" width="440" height="480"></canvas>
-    <div id="paths-legend" class="paths-legend" hidden>太い線：来たバブー（本番）　細い線：来なかったバブー（成績付け）<br>終わりの印：<span style="color:#d22">●</span> 畑に着いた　<span style="color:#18c">●</span> 川流れ　<span style="color:#777">●</span> そのほか</div>
-  </section>
-
-  <section class="trap-col">
-    <!-- まとめて進めるとゲーム（1 つの箱にまとめ、罠の上へ） -->
+  <div class="controls">
+    <!-- まとめて進めるとゲーム（1 つの箱にまとめる） -->
     <div class="group game" id="game-group">
       <button id="game-toggle" class="game-toggle narrow-only">新しいゲーム・場面・まとめて進める・突破率を計算する</button>
       <div class="row small">
@@ -64,8 +49,36 @@
         <label title="印を付けると、押すたびに同じ運で試す（i 回目はいつも同じ運）。置き方だけを比べるときに使う。外すと押すたびに運を取り直す"><input type="checkbox" id="opt-trial-fixed"> 運を固定する</label>
         <button id="btn-trials-stop" hidden>止める</button>
         <span id="trial-progress" class="trial-progress"></span>
+        <span class="run-mode" title="進める・試す間の罠。予定表を使うなら、行の日付の朝に型を替える（まとめて進めるも同じ）"></span>
       </div>
     </div>
+    <!-- 予定表（仕様 17）：日付ごとに型を切り替える。進め方の設定なので、進めるボタンの箱のすぐ下に置く。狭い画面では出さない（予定表はそのまま効く） -->
+    <div class="group schedule wide-only">
+      <h2>予定表</h2>
+      <div class="row small">
+        <label title="印を付けると、行の日付の朝に、盤の罠を全部その行の型に替える。まとめて進めると、突破率を計算するにも効く"><input type="checkbox" id="opt-schedule"> 予定表を使う</label>
+        <button id="btn-sched-add" title="下の「型」で選んでいる型の行を足す。日付は明日か、最後の行の次の日。あとで欄で直す">行を足す</button>
+        <span class="sched-note">その日の朝に、盤の罠を全部その型に替える</span>
+      </div>
+      <div id="sched-rows" class="sched-rows"></div>
+    </div>
+  </div>
+  <section class="board-col">
+    <!-- 盤を見ながら日を進めるので、日付と進めるボタンは盤のすぐ上に置く。知らせの高さは決めておき、日によって盤が動かないようにする -->
+    <div class="day-box">
+      <div class="date-bar"><span id="date" class="date">―</span><span class="day-btns"><button id="btn-back" class="back-btn" title="1 つ前の来る日の朝に戻る。群れ・盤・畑もその朝に戻る">戻る</button><button id="btn-night" class="main-btn" title="今日を進め、来ない日を飛ばして次に来る日の朝で止まる">次の日</button></span></div>
+      <div class="day-body">
+        <div id="message" class="message"></div>
+      </div>
+    </div>
+    <!-- カーソルのマスに置けるか・そこの罠は、盤のすぐ上に出す。高さを決めて盤が動かないようにする -->
+    <div id="cursor-info" class="cursor-info"></div>
+    <div id="tap-menu" class="tap-menu" hidden></div>
+    <canvas id="board" width="440" height="480"></canvas>
+    <div id="paths-legend" class="paths-legend" hidden>太い線：来たバブー（本番）　細い線：来なかったバブー（成績付け）<br>終わりの印：<span style="color:#d22">●</span> 畑に着いた　<span style="color:#18c">●</span> 川流れ　<span style="color:#777">●</span> そのほか</div>
+  </section>
+
+  <section class="trap-col">
     <div class="group">
       <h2>罠</h2>
       <div class="row">
@@ -121,6 +134,6 @@
     <div class="pane" id="pane-trials" hidden><div id="trials"><p class="empty">まだ試していない。右上の「突破率を計算する」で、今の朝から運だけを替えて何度も進める</p></div></div>
   </div>
 </section>
-<script type="module" src="app.js?v=869f01cdb9"></script>
+<script type="module" src="app.js?v=b570bba17b"></script>
 </body>
 </html>

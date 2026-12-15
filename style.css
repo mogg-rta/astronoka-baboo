@@ -17,7 +17,7 @@
   --shadow: 0 1px 2px rgba(16, 24, 40, 0.06), 0 1px 3px rgba(16, 24, 40, 0.08);
 }
 * { box-sizing: border-box; }
-html, body { height: 100%; }
+html, body { min-height: 100%; }
 body {
   font-family: "Segoe UI", "Yu Gothic UI", "Hiragino Sans", "Meiryo", system-ui, sans-serif;
   margin: 0; background: var(--bg); color: var(--text); font-size: 14px;
@@ -66,6 +66,10 @@ input[type=checkbox] { accent-color: var(--accent); vertical-align: -2px; }
 /* 上の段：左に盤（その上に日付と進める）、右に罠 */
 .top { display: grid; grid-template-columns: 442px 660px; gap: 14px; padding: 12px 16px 10px; align-items: start; flex: none; }
 .board-col, .trap-col { display: flex; flex-direction: column; }
+/* いちばん上の横長の段：左に進めるボタンの箱、右に予定表 */
+.controls { grid-column: 1 / -1; display: flex; gap: 14px; align-items: stretch; }
+.controls > .game { flex: 0 0 660px; }
+.controls > .schedule { flex: 1 1 auto; min-width: 0; }
 .trap-col { gap: 10px; }
 
 /* 盤のすぐ上の日付 */
@@ -149,7 +153,8 @@ canvas {
 .paths-legend { color: var(--muted); font-size: 12px; margin-top: 6px; line-height: 1.6; }
 
 /* 下の段：情報 */
-.info-area { flex: 1; min-height: 240px; display: flex; flex-direction: column; padding: 0 16px 12px; }
+/* 下の段は高さを持たせる（群れの表の 18 行が欄の中でスクロールせずに見える）。画面に入らなければページ全体をスクロールする */
+.info-area { flex: 1 0 auto; height: 720px; display: flex; flex-direction: column; padding: 0 16px 12px; }
 .tabs {
   display: flex; gap: 2px; flex: none; align-items: center;
   background: var(--card); border-radius: var(--radius) var(--radius) 0 0; padding: 6px 8px 0;
@@ -236,12 +241,25 @@ details.unused { margin-top: 10px; font-size: 12px; color: var(--muted); }
 /* 狭い画面だけで出すもの */
 .narrow-only { display: none; }
 
+/* 予定表（仕様 17） */
+.run-mode { font-size: 12px; color: var(--muted); }
+.run-mode.on { color: var(--accent-dark); font-weight: 700; }
+.sched-note { color: var(--muted); font-size: 12px; }
+.sched-rows { display: flex; flex-direction: column; gap: 4px; margin: 2px 0 6px; }
+.sched-row { display: flex; gap: 6px; align-items: center; font-size: 13px; }
+.sched-row input[type=number] { width: 3.6em; }
+.sched-row select { min-width: 0; max-width: 14em; flex: 1; }
+.schedule.off .sched-rows { opacity: 0.5; }
+.switched { margin-left: 10px; font-size: 13px; font-weight: 600; color: var(--accent-dark); }
+.switched.bad { color: var(--bad); }
+
 /* 狭い画面（仕様 16）：縦 1 列に並べ、ページ全体をスクロールする */
 @media (max-width: 760px) {
   html, body { height: auto; }
   body { display: flex; flex-direction: column; }
   /* 上の段の箱をほどき、中身を縦に並べ替える */
-  .top, .board-col, .trap-col { display: contents; }
+  .top, .board-col, .trap-col, .controls { display: contents; }
+  .wide-only { display: none; }
   .app-header { order: 0; padding: 6px 10px; }
   .subtitle { display: none; }
   .app-header h1 { font-size: 15px; }
