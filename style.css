@@ -1,4 +1,4 @@
-/* 画面全体は 1 画面に収め、下の情報の欄の中だけでスクロールする */
+/* 並び（仕様 18）：1600px 以上は 3 列（盤・罠・突破率）、それより狭いと 2 列（突破率は罠の下）、760px 以下は縦 1 列 */
 :root {
   --bg: #eef1f4;
   --card: #ffffff;
@@ -63,20 +63,30 @@ input[type=checkbox] { accent-color: var(--accent); vertical-align: -2px; }
 }
 .header-links a:hover { background: #24313d; color: #fff; }
 
-/* 上の段：左に盤（その上に日付と進める）、右に罠 */
-.top { display: grid; grid-template-columns: 442px 660px; gap: 14px; padding: 12px 16px 10px; align-items: start; flex: none; }
-.board-col, .trap-col { display: flex; flex-direction: column; }
-/* いちばん上の横長の段：左に進めるボタンの箱、右に予定表 */
-.controls { grid-column: 1 / -1; display: flex; gap: 14px; align-items: stretch; }
-.controls > .game { flex: 0 0 660px; }
+/* 2 列（761〜1599px）：左に盤の列、右に罠と、その下に突破率 */
+.top {
+  display: grid; grid-template-columns: 442px minmax(560px, 660px); gap: 14px;
+  padding: 12px 16px 16px; align-items: start;
+}
+.controls { grid-column: 1 / -1; display: flex; gap: 14px; align-items: flex-start; }
+.controls > .game { flex: 0 0 auto; }
 .controls > .schedule { flex: 1 1 auto; min-width: 0; }
-.trap-col { gap: 10px; }
+.board-col { grid-column: 1; grid-row: 2 / span 2; display: flex; flex-direction: column; }
+.trap-col { grid-column: 2; grid-row: 2; display: flex; flex-direction: column; }
+.info-col { grid-column: 2; grid-row: 3; display: flex; flex-direction: column; min-width: 0; }
+/* 3 列（1600px 以上）：盤・罠・突破率を横に並べる */
+@media (min-width: 1600px) {
+  .top { grid-template-columns: 442px 630px minmax(460px, 1fr); }
+  .info-col { grid-column: 3; grid-row: 2; }
+}
 
 /* 盤のすぐ上の日付 */
 .day-box { width: 442px; background: var(--card); border-radius: var(--radius) var(--radius) 0 0; box-shadow: var(--shadow); }
 .date-bar { display: flex; justify-content: space-between; align-items: center; padding: 8px 10px 4px 14px; }
 .day-btns { display: flex; gap: 6px; }
 .back-btn { font-size: 13px; padding: 7px 10px; border-radius: 8px; }
+/* 日付と戻るは折り返さない */
+.date, .day-btns button { white-space: nowrap; }
 #tpl { max-width: 16em; }
 .date { font-size: 20px; font-weight: 700; letter-spacing: 0.02em; }
 .day-body { padding: 0 14px 4px; }
@@ -96,6 +106,7 @@ input[type=checkbox] { accent-color: var(--accent); vertical-align: -2px; }
 .cursor-info .warn { color: var(--warn); font-weight: 600; }
 .cursor-info .ok { color: var(--good); font-weight: 600; }
 .cursor-info .hint { color: var(--muted); }
+.cursor-info .coord { float: right; margin-left: 8px; color: #9aa4ae; font-size: 11.5px; }
 canvas {
   background: #fff; cursor: crosshair; display: block;
   border-radius: 0 0 var(--radius) var(--radius); box-shadow: var(--shadow);
@@ -112,8 +123,8 @@ canvas {
 .top .game .row:first-child { margin-top: 0; }
 .top .game .row:last-child { margin-bottom: 0; }
 .new-game { width: 10em; margin-right: 0.4em; white-space: nowrap; font-weight: 600; }
-#btn-until { background: var(--accent-soft); border-color: #b9dccd; color: var(--accent-dark); }
-#btn-until:hover { background: #d4ebe1; }
+#btn-trials { background: var(--accent-soft); border-color: #b9dccd; color: var(--accent-dark); }
+#btn-trials:hover { background: #d4ebe1; }
 .over { color: var(--bad); font-weight: 600; }
 
 /* 罠のタイル */
@@ -129,14 +140,12 @@ canvas {
 .tile:hover { box-shadow: 0 2px 6px rgba(16, 24, 40, 0.18); }
 .tile.on { outline: 2.5px solid var(--text); outline-offset: 1.5px; }
 /* 罠の名前の長さで横の向きのボタンが動かないよう、いちばん長い名前が入る幅に決めておく */
-.trap-name { font-weight: 700; display: inline-block; width: 320px; font-size: 14px; }
+.trap-name { font-weight: 700; display: inline-block; width: 280px; font-size: 14px; }
 .dirs { color: var(--muted); font-size: 13px; }
 .dirs button { width: 2.2em; padding: 3px 0; margin-left: 2px; }
 .dirs button.on { background: var(--accent); color: #fff; border-color: var(--accent-dark); }
 #power { font-size: 13px; color: var(--muted); }
 
-.board-notes { font-size: 13px; display: flex; flex-direction: column; gap: 8px; }
-.board-notes:not(:has(:not(:empty))) { display: none; }
 /* 晩の知らせ（日付の下）。2 行ぶんの高さに決めておく */
 .message { font-size: 13px; line-height: 18px; height: 36px; overflow-y: auto; }
 .message.err { color: var(--bad); }
@@ -145,16 +154,13 @@ canvas {
 .message.good { color: var(--good); font-weight: 700; font-size: 15px; }
 .message.bad { color: var(--bad); font-weight: 700; font-size: 15px; }
 .replay-info:empty { display: none; }
-.replay-info { background: var(--card); border-radius: 8px; padding: 6px 10px; box-shadow: var(--shadow); }
-/* 実機と突き合わせるときだけ使う設定 */
-.minor-settings { font-size: 12px; color: var(--muted); padding: 0 2px; }
-.minor-settings label { color: var(--muted); }
-.minor-settings select { font-size: 12px; padding: 1px 4px; }
+.replay-info { font-size: 13px; margin-top: 8px; background: var(--card); border-radius: 8px; padding: 6px 10px; box-shadow: var(--shadow); }
 .paths-legend { color: var(--muted); font-size: 12px; margin-top: 6px; line-height: 1.6; }
+/* 来た日の結果（盤の下）。詳しく出すで長くなるときは、この欄の中でスクロールする */
+.night-box { margin-top: 10px; }
+#night { max-height: 260px; overflow-y: auto; font-size: 13px; }
 
-/* 下の段：情報 */
-/* 下の段は高さを持たせる（群れの表の 18 行が欄の中でスクロールせずに見える）。画面に入らなければページ全体をスクロールする */
-.info-area { flex: 1 0 auto; height: 720px; display: flex; flex-direction: column; padding: 0 16px 12px; }
+/* 突破率の列。詳しく出すのときだけ、突破率・集団・次の親を切り替える */
 .tabs {
   display: flex; gap: 2px; flex: none; align-items: center;
   background: var(--card); border-radius: var(--radius) var(--radius) 0 0; padding: 6px 8px 0;
@@ -167,10 +173,13 @@ canvas {
 .tabs button:hover { background: transparent; color: var(--text); }
 .tabs button.on { color: var(--accent-dark); border-bottom-color: var(--accent); font-weight: 700; background: transparent; }
 .tabs button.alert { color: #fff; background: var(--warn); border-radius: 6px 6px 0 0; }
-.detail-toggle { margin-left: 14px; padding-left: 14px; border-left: 1px solid var(--line); align-self: center; font-size: 13px; color: var(--muted); }
+.tabs-title { padding: 7px 8px 8px; font-size: 13px; font-weight: 700; color: var(--accent-dark); }
+.detail-toggle { margin-left: auto; padding: 0 6px 6px 14px; align-self: center; font-size: 13px; color: var(--muted); }
 body:not(.detail) .detail-only { display: none; }
-.panes { flex: 1; min-height: 0; background: var(--card); border-radius: 0 0 var(--radius) var(--radius); box-shadow: var(--shadow); }
-.pane { height: 100%; padding: 12px 14px; overflow-y: auto; }
+body.detail .not-detail { display: none; }
+.panes { background: var(--card); border-radius: 0 0 var(--radius) var(--radius); box-shadow: var(--shadow); }
+.pane { padding: 12px 14px; }
+.pane[hidden] { display: none; }
 .empty { color: var(--muted); }
 .res-good { color: var(--good); font-weight: 700; }
 .res-bad { color: var(--bad); font-weight: 700; }
@@ -195,6 +204,7 @@ tr.parent td:first-child { background: #dcecfb; }
 .ate { color: var(--bad); font-weight: 700; }
 .list-item { cursor: pointer; padding: 5px 8px; border-radius: 6px; }
 .list-item:hover { background: #f0f4f8; }
+.list-item.all { color: var(--accent-dark); font-weight: 600; }
 
 /* 遺伝子の欄 */
 .gene-block { margin-top: 4px; }
@@ -213,7 +223,11 @@ details.unused { margin-top: 10px; font-size: 12px; color: var(--muted); }
 .parents-box > div { margin: 6px 0; }
 
 /* 集団の表の今晩来る印 */
-.come { margin-left: 4px; font-size: 10px; background: var(--bad); color: #fff; border-radius: 999px; padding: 0 6px; }
+.come { margin-left: 4px; font-size: 10px; background: var(--bad); color: #fff; border-radius: 999px; padding: 0 6px; white-space: nowrap; }
+/* 言葉の途中で折り返さない。同じ値の欄だけ「か」の前後で折り返す */
+#pop-table td { white-space: nowrap; }
+#pop-table td.tie-cell { white-space: normal; }
+#pop-table td.tie-cell span { white-space: nowrap; }
 
 /* 千回試す（仕様 14）の結果 */
 .trial-progress { color: var(--text); font-variant-numeric: tabular-nums; }
@@ -226,8 +240,6 @@ details.unused { margin-top: 10px; font-size: 12px; color: var(--muted); }
 .bar-row { display: flex; align-items: center; gap: 8px; margin: 3px 0; font-variant-numeric: tabular-nums; }
 .bar-name { width: 4.5em; }
 .bar { display: inline-block; height: 12px; background: var(--accent); border-radius: 3px; min-width: 2px; }
-/* 場面の行の頭を、ほかの行のボタンと同じ幅にそろえる */
-.row-head { display: inline-block; width: 10em; margin-right: 0.4em; color: var(--text); font-weight: 600; text-align: center; }
 
 /* 罠をタップしたときの欄（仕様 16 の 4 節）。タッチなら幅にかかわらず出す */
 .tap-menu {
@@ -245,20 +257,20 @@ details.unused { margin-top: 10px; font-size: 12px; color: var(--muted); }
 .run-mode { font-size: 12px; color: var(--muted); }
 .run-mode.on { color: var(--accent-dark); font-weight: 700; }
 .sched-note { color: var(--muted); font-size: 12px; }
-.sched-rows { display: flex; flex-direction: column; gap: 4px; margin: 2px 0 6px; }
+.schedule h2 { margin: 0 6px 0 0; }
+.sched-rows { display: flex; flex-direction: column; gap: 4px; margin: 2px 0 0; }
+.sched-rows:empty { display: none; }
 .sched-row { display: flex; gap: 6px; align-items: center; font-size: 13px; }
 .sched-row input[type=number] { width: 3.6em; }
 .sched-row select { min-width: 0; max-width: 14em; flex: 1; }
 .schedule.off .sched-rows { opacity: 0.5; }
-.switched { margin-left: 10px; font-size: 13px; font-weight: 600; color: var(--accent-dark); }
-.switched.bad { color: var(--bad); }
 
 /* 狭い画面（仕様 16）：縦 1 列に並べ、ページ全体をスクロールする */
 @media (max-width: 760px) {
   html, body { height: auto; }
   body { display: flex; flex-direction: column; }
   /* 上の段の箱をほどき、中身を縦に並べ替える */
-  .top, .board-col, .trap-col, .controls { display: contents; }
+  .top, .board-col, .trap-col, .info-col, .controls { display: contents; }
   .wide-only { display: none; }
   .app-header { order: 0; padding: 6px 10px; }
   .subtitle { display: none; }
@@ -272,11 +284,12 @@ details.unused { margin-top: 10px; font-size: 12px; color: var(--muted); }
   .tap-menu { order: 3; margin: 0 8px; }
   #board { order: 4; width: calc(100% - 16px); height: auto; margin: 0 8px; }
   .paths-legend { order: 5; margin: 6px 10px 0; }
-  .trap-col > .group:not(.game) { order: 6; margin: 10px 8px 0; }
-  .board-notes { order: 7; margin: 10px 8px 0; }
-  .minor-settings { order: 8; margin: 8px 12px 0; }
+  .replay-info { order: 6; margin: 8px 8px 0; }
+  .night-box { order: 7; margin: 10px 8px 0; }
+  .trap-col > .group { order: 8; margin: 10px 8px 0; }
   .game { order: 9; margin: 10px 8px 0; }
-  .info-area { order: 10; flex: none; min-height: 0; padding: 10px 8px 16px; }
+  .tabs { order: 10; margin: 10px 8px 0; }
+  .panes { order: 11; margin: 0 8px 16px; }
 
   /* 罠：種類のボタンと、その種類のタイルだけ */
   .trap-name { width: auto; }
@@ -295,13 +308,12 @@ details.unused { margin-top: 10px; font-size: 12px; color: var(--muted); }
   .game.open .game-toggle { margin-bottom: 8px; }
   .game.open .game-toggle::after { content: '　▲'; }
   .top .game:not(.open) > .row { display: none; }
-  .new-game, .row-head { width: 9em; }
+  .new-game { width: 9em; }
 
   /* 下の欄：中身の中でスクロールせず、表ははみ出す分だけ横にスクロール */
   .tabs { overflow-x: auto; flex-wrap: nowrap; padding: 4px 4px 0; }
   .tabs button { white-space: nowrap; padding: 7px 10px 8px; }
   .detail-toggle { display: none; }
-  .panes { flex: none; }
-  .pane { height: auto; overflow: visible; min-height: 160px; padding: 10px; }
+  .pane { min-height: 160px; padding: 10px; }
   .pane table { display: block; overflow-x: auto; width: auto; max-width: 100%; }
 }

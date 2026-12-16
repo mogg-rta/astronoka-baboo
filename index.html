@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <title>Astronoka Baboo Simulator</title>
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<link rel="stylesheet" href="style.css?v=b570bba17b">
+<link rel="stylesheet" href="style.css?v=b59ab883c5">
 </head>
 <body>
 <header class="app-header">
@@ -16,55 +16,44 @@
     <a href="https://github.com/mogg-rta/astronoka-baboo#使い方" target="_blank" rel="noopener">使い方</a>
   </nav>
 </header>
-<!-- 上の段：いちばん上に進めるボタンと予定表を横長に、その下に左の盤と右の罠を同じ高さで並べる -->
+<!-- いちばん上に新しいゲームと突破率を計算するの箱と予定表を横長に、その下に盤・罠・突破率の結果を並べる（仕様 18） -->
 <main class="top">
   <div class="controls">
-    <!-- まとめて進めるとゲーム（1 つの箱にまとめる） -->
     <div class="group game" id="game-group">
-      <button id="game-toggle" class="game-toggle narrow-only">新しいゲーム・場面・まとめて進める・突破率を計算する</button>
+      <button id="game-toggle" class="game-toggle narrow-only">新しいゲーム・突破率を計算する</button>
       <div class="row small">
         <button id="btn-new" class="new-game">新しいゲーム</button>
         <label title="新しいゲームを始めるときの乱数シード値">乱数シード値 <input type="number" id="seed" value="1" style="width:8em"></label>
         <label title="印を付けると、新しいゲームでこの値をそのまま使う。外すと新しいゲームのたびに取り直す"><input type="checkbox" id="opt-seed-fixed"> 固定する</label>
-        <label title="印を付けて「戻る」を押すと、戻った朝から先の運が変わる。外すと、置き方を変えなければ同じ結果になる"><input type="checkbox" id="opt-reroll"> 戻ったら運を振り直す</label>
       </div>
-      <!-- 場面の保存（仕様 15）：その朝の群れ・盤・日付・運に名前を付けてブラウザに残す -->
+      <!-- 突破率を計算する（仕様 14）：今の朝から、運だけを替えて日付の朝まで何度も進める -->
       <div class="row small">
-        <span class="row-head">場面</span><select id="scene" title="保存した場面。呼び出すと、その朝の群れ・盤・日付・運に替わる"></select>
-        <button id="btn-scene-load">呼び出す</button>
-        <button id="btn-scene-save" title="今の朝の群れ・盤・日付・運を、名前を付けてこのブラウザに残す">今の場面を保存</button>
-        <button id="btn-scene-del">消す</button>
-      </div>
-      <div class="row small">
-        <button id="btn-until" class="new-game">まとめて進める</button>
+        <button id="btn-trials" class="new-game" title="今の朝から、盤と群れはそのままで運だけを替えて、日付の朝まで何度も進める">突破率を計算する</button>
         <label><input type="number" id="to-year" min="1" max="99" value="1"> 年</label>
-        <label><input type="number" id="to-month" min="1" max="6" value="2"> 月</label>
+        <label><input type="number" id="to-month" min="1" max="6" value="4"> 月</label>
         <label><input type="number" id="to-day" min="1" max="28" value="1"> 日の朝まで</label>
-        <label title="日付まで進めるとき、本番で 1 匹でも畑に着いた日のあとで止める"><input type="checkbox" id="opt-ate" checked> 突破された日で止める</label>
       </div>
-      <!-- 突破率を計算する（仕様 14）：今の朝から、運だけを替えて「まとめて進める」の日付まで何度も進める -->
       <div class="row small">
-        <button id="btn-trials" class="new-game" title="今の朝から、盤と群れはそのままで運だけを替えて、上の行の日付の朝まで何度も進める。結果は「突破率」のタブに出す">突破率を計算する</button>
-        <label>試行回数 <select id="trial-n"><option value="100" selected>100 回</option><option value="300">300 回</option><option value="1000">1000 回</option></select></label>
-        <label title="印を付けると、押すたびに同じ運で試す（i 回目はいつも同じ運）。置き方だけを比べるときに使う。外すと押すたびに運を取り直す"><input type="checkbox" id="opt-trial-fixed"> 運を固定する</label>
+        <label>試行回数 <select id="trial-n"><option value="100" selected>100 回</option><option value="1000">1000 回</option></select></label>
         <button id="btn-trials-stop" hidden>止める</button>
         <span id="trial-progress" class="trial-progress"></span>
-        <span class="run-mode" title="進める・試す間の罠。予定表を使うなら、行の日付の朝に型を替える（まとめて進めるも同じ）"></span>
+        <span class="run-mode" title="試す間の罠。予定表を使うなら、行の日付の朝に型を替える"></span>
       </div>
     </div>
-    <!-- 予定表（仕様 17）：日付ごとに型を切り替える。進め方の設定なので、進めるボタンの箱のすぐ下に置く。狭い画面では出さない（予定表はそのまま効く） -->
+    <!-- 予定表（仕様 17）：日付ごとに型を切り替える。狭い画面では出さない（予定表はそのまま効く） -->
     <div class="group schedule wide-only">
-      <h2>予定表</h2>
       <div class="row small">
-        <label title="印を付けると、行の日付の朝に、盤の罠を全部その行の型に替える。まとめて進めると、突破率を計算するにも効く"><input type="checkbox" id="opt-schedule"> 予定表を使う</label>
-        <button id="btn-sched-add" title="下の「型」で選んでいる型の行を足す。日付は明日か、最後の行の次の日。あとで欄で直す">行を足す</button>
+        <h2>予定表</h2>
+        <label title="印を付けると、行の日付の朝に、盤の罠を全部その行の型に替える。次の日と、突破率を計算するの両方に効く"><input type="checkbox" id="opt-schedule"> 予定表を使う</label>
+        <button id="btn-sched-add" title="罠の欄の「型」で選んでいる型の行を足す。日付は明日か、最後の行の次の日。あとで欄で直す">行を足す</button>
         <span class="sched-note">その日の朝に、盤の罠を全部その型に替える</span>
       </div>
       <div id="sched-rows" class="sched-rows"></div>
     </div>
   </div>
+
+  <!-- 左の列：今起きたこと（日付と次の日、盤、来た日の結果） -->
   <section class="board-col">
-    <!-- 盤を見ながら日を進めるので、日付と進めるボタンは盤のすぐ上に置く。知らせの高さは決めておき、日によって盤が動かないようにする -->
     <div class="day-box">
       <div class="date-bar"><span id="date" class="date">―</span><span class="day-btns"><button id="btn-back" class="back-btn" title="1 つ前の来る日の朝に戻る。群れ・盤・畑もその朝に戻る">戻る</button><button id="btn-night" class="main-btn" title="今日を進め、来ない日を飛ばして次に来る日の朝で止まる">次の日</button></span></div>
       <div class="day-body">
@@ -75,9 +64,15 @@
     <div id="cursor-info" class="cursor-info"></div>
     <div id="tap-menu" class="tap-menu" hidden></div>
     <canvas id="board" width="440" height="480"></canvas>
-    <div id="paths-legend" class="paths-legend" hidden>太い線：来たバブー（本番）　細い線：来なかったバブー（成績付け）<br>終わりの印：<span style="color:#d22">●</span> 畑に着いた　<span style="color:#18c">●</span> 川流れ　<span style="color:#777">●</span> そのほか</div>
+    <div id="paths-legend" class="paths-legend" hidden>太い線：来たバブー　細い線：来なかったバブー　終わりの印：<span style="color:#d22">●</span> 畑に着いた　<span style="color:#18c">●</span> 川流れ　<span style="color:#777">●</span> そのほか</div>
+    <div id="replay-info" class="replay-info"></div>
+    <div class="group night-box">
+      <h2>来た日の結果</h2>
+      <div id="night"><p class="empty">まだ 1 日を終えていない。盤の上の「次の日」で進める</p></div>
+    </div>
   </section>
 
+  <!-- 真ん中の列：罠 -->
   <section class="trap-col">
     <div class="group">
       <h2>罠</h2>
@@ -96,44 +91,30 @@
       <div id="trap-cats" class="tile-cats narrow-only"></div>
       <div id="trap-tiles" class="tiles"></div>
       <div class="row">
-        <button id="btn-restore">消えた罠を全部置き直す</button>
-        <label title="消えた罠を毎朝ひとりでに置き直す"><input type="checkbox" id="opt-replace"> 毎朝置き直す</label>
+        <label title="使うと消える罠（落とし穴やカゴなど）を、毎朝ひとりでに置き直す"><input type="checkbox" id="opt-replace" checked> 消えた罠を毎朝置き直す</label>
       </div>
     </div>
-    <div class="board-notes">
-      <div id="replay-info" class="replay-info"></div>
-    </div>
-    <!-- 実機と細かく突き合わせるときだけ使う設定（目立たない場所へ） -->
-    <div class="minor-settings">
-      <label title="ゲームの畑の広さ（1 段 6 マス）。突破したバブーが作物を探す範囲が変わる。引く乱数の数も変わるので、同じ日の次の匹から先の結果にも効く">畑の段 <select id="field-level"><option>1</option><option>2</option><option>3</option><option>4</option></select></label>
+  </section>
+
+  <!-- 右の列：調べること（突破率。詳しく出すのときは集団と次の親も切り替えて出す） -->
+  <section class="info-col">
+    <nav class="tabs">
+      <button data-tab="trials" class="on detail-only">突破率</button>
+      <button data-tab="pop" class="detail-only">集団</button>
+      <button data-tab="parents" class="detail-only">次の親</button>
+      <span class="tabs-title not-detail">突破率</span>
+      <label class="detail-toggle" title="成績付け・子・成績の数字、18 体の表と遺伝子、次の親の書き換えを出す"><input type="checkbox" id="opt-detail"> 詳しく出す</label>
+    </nav>
+    <div class="panes">
+      <div class="pane" id="pane-trials"><div id="trials"><p class="empty">まだ計算していない。上の「突破率を計算する」で、今の朝から運だけを替えて何度も進める</p></div></div>
+      <div class="pane" id="pane-pop" hidden>
+        <table id="pop-table"></table>
+        <div id="detail"></div>
+      </div>
+      <div class="pane" id="pane-parents" hidden><div id="parents"></div></div>
     </div>
   </section>
 </main>
-
-<!-- 下の段：情報（切り替えで 1 つずつ、この欄の中だけでスクロール） -->
-<section class="info-area">
-  <nav class="tabs">
-    <button data-tab="night" class="on">来た日の結果</button>
-    <button data-tab="tonight">今日来るバブー</button>
-    <button data-tab="history">来た日の一覧</button>
-    <button data-tab="trials">突破率</button>
-    <!-- 詳しい表示のときだけ出す（ふだんの表示を軽く） -->
-    <button data-tab="pop" class="detail-only">集団</button>
-    <button data-tab="parents" id="tab-parents" class="detail-only">次の親</button>
-    <label class="detail-toggle" title="成績付け・子・成績の数字、18 体の表と遺伝子、次の親の書き換えを出す"><input type="checkbox" id="opt-detail"> 詳しく出す</label>
-  </nav>
-  <div class="panes">
-    <div class="pane" id="pane-night"><div id="night"><p class="empty">まだ 1 日を終えていない。盤の上の「次の日」で進める</p></div></div>
-    <div class="pane" id="pane-tonight" hidden><div id="tonight-list"></div></div>
-    <div class="pane" id="pane-pop" hidden>
-      <table id="pop-table"></table>
-      <div id="detail"></div>
-    </div>
-    <div class="pane" id="pane-history" hidden><div id="history"></div></div>
-    <div class="pane" id="pane-parents" hidden><div id="parents"></div></div>
-    <div class="pane" id="pane-trials" hidden><div id="trials"><p class="empty">まだ試していない。右上の「突破率を計算する」で、今の朝から運だけを替えて何度も進める</p></div></div>
-  </div>
-</section>
-<script type="module" src="app.js?v=b570bba17b"></script>
+<script type="module" src="app.js?v=b59ab883c5"></script>
 </body>
 </html>

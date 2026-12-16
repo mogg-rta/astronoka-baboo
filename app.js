@@ -1,5 +1,5 @@
 // バブー戦の道具の画面。計算は WASM（crates/web）に JSON の命令を送って行う（仕様 11）
-import { TRAP_NAMES, TRAP_SHORT, TRAP_ROWS, GROUPS, ACTIONS, GENE_SECTIONS, GENE_UNUSED, GENE_HELP, REASONS } from './names.js?v=b570bba17b';
+import { TRAP_NAMES, TRAP_SHORT, TRAP_ROWS, GROUPS, ACTIONS, GENE_SECTIONS, GENE_UNUSED, GENE_HELP, REASONS } from './names.js?v=b59ab883c5';
 
 const $ = (id) => document.getElementById(id);
 const enc = new TextEncoder(), dec = new TextDecoder();
@@ -7,11 +7,13 @@ let wasm = null;
 let TERRAIN = [], TRAPS = [], GENES = [];
 let state = null;
 let selected = 0;          // 集団の欄で選んだ席
-let replay = null;         // 再生中の勝負 { frames, layout, i, timer }
+let replay = null;         // 再生中の勝負 { tracks: [{ frames, color, trail, r }], layout, i, len, timer }
 let placeMap = [];         // 選んでいる罠と向きで、マスごとに中心に置けるか（"ok"・"over"・わけ）
 let hover = null;          // カーソルのあるマス [x, y]
 let curNo = 1, curDir = 2;  // 選んでいる罠と向き
 let paths = null;          // 来た晩の経路 { visits: [{ frames, fit }], others: [{ frames, fit, slot }] }
+let night = null;          // 来た日の結果の欄 { s, bat: Map(`種類:番号` → 勝負), preview }。preview は今晩の見込み
+let boardKey = null;       // 朝の盤の印。替わったら今晩の見込みを出し直す（null は今の盤を元にする）
 // 向きの前のマスへのずれ（仕様 07 の 4 節）：0 上、1 右、2 下、3 左
 const FRONT = [[0, -1], [1, 0], [0, 1], [-1, 0]];
 const DIR_NAMES = ['上', '右', '下', '左'];
@@ -46,11 +48,11 @@ function message(text, kind = 'err') {
 }
 
 async function start() {
-  const bin = await fetch('baboo_web.wasm?v=b570bba17b').then((r) => r.arrayBuffer());
+  const bin = await fetch('baboo_web.wasm?v=b59ab883c5').then((r) => r.arrayBuffer());
   wasm = (await WebAssembly.instantiate(bin, {})).instance;
   let text;
   try {
-    const r = await fetch('gamedata.json?v=b570bba17b');
+    const r = await fetch('gamedata.json?v=b59ab883c5');
     if (!r.ok) throw new Error();
     text = await r.text();
   } catch {
@@ -66,9 +68,9 @@ async function start() {
   applyDetail();
   call('set_record', { on: true });
   loadSchedule();
-  message(skipQuiet());
+  message(skipQuiet() || switchNote(), 'info');
   drawTemplates();
-  drawScenes();
+  call('set_auto_replace', { on: $('opt-replace').checked });
   refresh();
 }
 
@@ -85,11 +87,14 @@ function shortDate(y, d) { return `${y + 1} 年 ${Math.floor(d / 28) + 1}/${(d %
 
 function refresh() {
   state = call('state');
-  $('date').textContent = `${dateText(state.year, state.day)} の朝`;
-  if (state.switched) {
-    const w = state.switched;
-    $('date').insertAdjacentHTML('beforeend', `<span class="switched${w.ok ? '' : ' bad'}">予定表：${esc(w.name)}${w.ok ? '' : '（置けない罠があり、替えていない）'}</span>`);
+  const key = boardSig(state);
+  if (boardKey === null) boardKey = key;
+  else if (key !== boardKey) {
+    boardKey = key;
+    previewTonight();
+    state = call('state');
   }
+  $('date').textContent = `${dateText(state.year, state.day)} の朝`;
   drawSchedule();
   // 進めるボタンに今晩来る数を添える（朝に双眼鏡で覗くのと同じ）
   $('btn-night').textContent = state.tonight ? `次の日（${state.tonight} 匹来る）` : '次の日';
@@ -97,11 +102,9 @@ function refresh() {
   showParents();
   const used = 1000 - state.power_left;
   $('power').innerHTML = `電力 ${used} / 1000` + (state.power_left < 0 ? ' <span class="over">上限を超えている</span>' : '');
-  $('field-level').value = state.field_level;
   $('opt-replace').checked = state.auto_replace;
   updatePlaceMap();
   drawBoard();
-  drawTonight();
   drawPop();
   drawDetail();
   showCursorInfo();
@@ -119,7 +122,7 @@ function applyDetail() {
   detail = detailPref && !narrow.matches;
   document.body.classList.toggle('detail', detail);
   $('opt-detail').checked = detailPref;
-  if (!detail && (currentTab === 'pop' || currentTab === 'parents')) showTab('night');
+  if (!detail && currentTab !== 'trials') showTab('trials');
 }
 
 // 行動の言い方。ふだんの表示は言葉で出す
@@ -127,32 +130,16 @@ const ACT_WORDS = { 直進: 'まっすぐ', 跳越: '跳び越す', 迂回: 'ま
 // 因子群の呼び名（GROUPS と同じ並び）
 const GROUP_WORDS = ['落とし穴', 'ジャンプ台', 'ぐるぐる台', '捕まえる罠', '怪光線', 'パンチング', 'ビリビリ', 'その他'];
 
-// 今日来るバブー：来る個体だけを並べ、因子群ごとに選ぶ行動を出す
-function drawTonight() {
-  const n = state.tonight || 0;
-  if (!n) { $('tonight-list').innerHTML = '<p class="empty">今日は来ない</p>'; return; }
-  let html = `<table class="tonight-table"><tr><th></th>${GROUPS.map(([, full], i) => `<th title="${full}">${GROUP_WORDS[i]}</th>`).join('')}</tr>`;
-  for (const p of state.pop.slice(0, n)) {
-    const acts = GROUPS.map(([, , m]) => {
-      const a = actionPick(p.values, m);
-      return a.length === 1 ? `<td class="a-${a[0]}">${ACT_WORDS[a[0]]}</td>` : `<td title="同じ値。乱数で決まる">${a.map((x) => ACT_WORDS[x]).join('か')}</td>`;
-    }).join('');
-    html += `<tr><th>${p.slot + 1} 匹目</th>${acts}</tr>`;
-  }
-  html += '</table>';
-  if (state.parents.some((s) => s < n)) html += '<p class="empty">書き換えたいときは「詳しく出す」の次の親のタブで</p>';
-  $('tonight-list').innerHTML = html;
-}
-
 // 1 匹の終わり方を言葉で
 function endWords(f) {
   if (f.state === 6) return ['突破', '畑に着いた', 'res-bad'];
   if (f.reason === 9) return ['撃退', '川流れ', 'res-good'];
   return ['撃退', REASONS[f.reason] || '', 'res-good'];
 }
-function nightWords(s) {
-  if (!s.ate) return ['撃退した', 'res-good'];
-  return [s.ate === s.count ? '突破された' : `${s.count} 匹中 ${s.ate} 匹に突破された`, 'res-bad'];
+function nightWords(s, preview = false) {
+  if (!s.ate) return [preview ? '撃退できる' : '撃退した', 'res-good'];
+  const v = preview ? '突破される' : '突破された';
+  return [s.ate === s.count ? v : `${s.count} 匹中 ${s.ate} 匹に${v}`, 'res-bad'];
 }
 
 function terrainColor(c) {
@@ -359,7 +346,6 @@ function drawHatch(g) {
 function drawGhost(g) {
   if (!hover || !editing()) return;
   const [x, y] = hover;
-  if (state.shadows.some((t) => t.x === x && t.y === y)) return;
   const { no, dir } = selectedTrap();
   const r = placeMap[y * W + x];
   const col = r === 'ok' ? [40, 160, 80] : r === 'over' ? [220, 160, 0] : [210, 40, 40];
@@ -380,27 +366,33 @@ function drawGhost(g) {
 function showCursorInfo() {
   const el = $('cursor-info');
   if (!hover || !state) {
-    el.innerHTML = touchy.matches ? '<span class="hint">マスをタップすると、選んだ罠を置く。罠をタップすると、外す・回す</span>'
-      : '<span class="hint">盤のマスにカーソルを乗せると、選んだ罠を置けるかと、そこにある罠が出る</span>';
+    // マウスなら、カーソルを乗せたときだけ出す。指で触る機器では乗せられないので、使い方を出しておく
+    el.innerHTML = touchy.matches ? '<span class="hint">マスをタップすると、選んだ罠を置く。罠をタップすると、外す・回す</span>' : '';
     return;
   }
+  // 場合ごとに、言うことを 1 つに絞る。座標と番号は詳しく出すのときだけ右端に添える
   const [x, y] = hover;
-  const parts = [`(${x},${y})`];
-  if (editing()) {
-    if (state.shadows.some((t) => t.x === x && t.y === y)) parts.push('<span class="ok">消えた罠：クリックで置き直す</span>');
-    else {
-      const r = placeMap[y * W + x];
-      const { no, dir } = selectedTrap();
-      const what = `${no} ${TRAP_NAMES[no]}・向き ${dir} ${DIR_NAMES[dir]}`;
-      if (r === 'ok') parts.push(`<span class="ok">${what} を置ける</span>`);
-      else if (r === 'over') parts.push(`<span class="warn">${what} を置けるが、電力の上限を超える</span>`);
-      else if (r) parts.push(`<span class="ng">${what} は置けない：${r}</span>`);
-    }
+  const at = (t) => trapCells(t).some(([cx, cy]) => cx === x && cy === y);
+  const named = (t) => `${TRAP_NAMES[t.no]}（${DIR_NAMES[t.dir]}向き）`;
+  let text = '', extra = `(${x},${y})`;
+  const on = (replay ? replay.layout : state.board).find(at);
+  const shadow = replay ? null : state.shadows.find(at);
+  if (on) {
+    text = replay ? named(on) : `${named(on)}　<span class="hint">右クリックで外す</span>`;
+    extra += `・罠 ${on.no}・中心 (${on.x},${on.y})・向き ${on.dir}`;
+  } else if (shadow) {
+    text = `<span class="hint">消えた罠：${TRAP_NAMES[shadow.no]}（朝に置き直す）</span>`;
+    extra += `・罠 ${shadow.no}・中心 (${shadow.x},${shadow.y})`;
+  } else if (editing()) {
+    const r = placeMap[y * W + x];
+    const sel = selectedTrap();
+    const what = named(sel);
+    extra += `・罠 ${sel.no}・向き ${sel.dir}`;
+    if (r === 'ok') text = `<span class="ok">${what}を置く：クリック</span>　<span class="hint">向きはホイールか R</span>`;
+    else if (r === 'over') text = `<span class="warn">置けるが、電力が 1000 を超える（あと ${Math.max(1, TRAPS[sel.no - 1].power - state.power_left)}）</span>`;
+    else if (r) text = `<span class="ng">置けない：${r}</span>`;
   }
-  const traps = replay ? replay.layout : state.board.concat(state.shadows);
-  const on = traps.find((t) => trapCells(t).some(([cx, cy]) => cx === x && cy === y));
-  if (on) parts.push(`ここの罠：${on.no} ${TRAP_NAMES[on.no]}（中心 ${on.x},${on.y}、向き ${on.dir} ${DIR_NAMES[on.dir]}）`);
-  el.innerHTML = parts.join('　');
+  el.innerHTML = text + (detail ? `<span class="coord">${extra}</span>` : '');
 }
 
 function drawBoard() {
@@ -423,26 +415,35 @@ function drawBoard() {
   $('paths-legend').hidden = !showPaths;
   drawGhost(g);
   if (replay) {
-    const f = replay.frames[replay.i];
-    if (f) {
-      const [x, y, z, head, st] = f;
-      g.fillStyle = '#d33';
+    // 通った道を先に、玉をあとに描く（玉が線に隠れないように）
+    g.save();
+    g.lineWidth = 1.5;
+    for (const t of replay.tracks) {
+      const n = Math.min(replay.i, t.frames.length - 1);
+      g.strokeStyle = t.trail;
       g.beginPath();
-      g.arc(x * CELL + CELL / 2, y * CELL + CELL / 2 - Math.min(z, 60) / 4, 11, 0, 7);
-      g.fill();
-      g.fillStyle = '#fff';
-      g.font = '10px sans-serif';
-      g.textAlign = 'center';
-      g.fillText(`${st}`, x * CELL + CELL / 2, y * CELL + CELL / 2 + 4);
-      // 通った道
-      g.strokeStyle = 'rgba(200,0,0,0.4)';
-      g.beginPath();
-      replay.frames.slice(0, replay.i + 1).forEach(([px, py], k) => {
+      t.frames.slice(0, n + 1).forEach(([px, py], k) => {
         const X = px * CELL + CELL / 2, Y = py * CELL + CELL / 2;
         if (k === 0) g.moveTo(X, Y); else g.lineTo(X, Y);
       });
       g.stroke();
     }
+    for (const t of replay.tracks) {
+      const f = t.frames[Math.min(replay.i, t.frames.length - 1)];
+      if (!f) continue;
+      const [x, y, z, , st] = f;
+      g.fillStyle = t.color;
+      g.beginPath();
+      g.arc(x * CELL + CELL / 2, y * CELL + CELL / 2 - Math.min(z, 60) / 4, t.r, 0, 7);
+      g.fill();
+      if (t.r >= 10) {
+        g.fillStyle = '#fff';
+        g.font = '10px sans-serif';
+        g.textAlign = 'center';
+        g.fillText(`${st}`, x * CELL + CELL / 2, y * CELL + CELL / 2 + 4);
+      }
+    }
+    g.restore();
   }
 }
 
@@ -463,7 +464,7 @@ function drawPop() {
     const line = order.slice(0, 2).map(([c, k]) => `${k}（${Math.round((c / 528) * 100)}%）`).join('・');
     const acts = GROUPS.map(([, , m]) => {
       const a = actionPick(p.values, m);
-      return a.length === 1 ? `<td class="a-${a[0]}">${ACT_WORDS[a[0]]}</td>` : `<td title="同じ値。乱数で決まる">${a.map((x) => ACT_WORDS[x]).join('か')}</td>`;
+      return a.length === 1 ? `<td class="a-${a[0]}">${ACT_WORDS[a[0]]}</td>` : `<td class="tie-cell" title="同じ値。乱数で決まる">${a.map((x) => `<span>${ACT_WORDS[x]}</span>`).join('か')}</td>`;
     }).join('');
     const cls = [p.slot === selected ? 'sel' : '', state.parents.includes(p.slot) ? 'parent' : ''].join(' ');
     const come = p.slot < (state.tonight || 0) ? `<span class="come" title="今日 ${p.slot + 1} 匹目に来る">来る</span>` : '';
@@ -502,23 +503,53 @@ function drawDetail() {
 
 // ---------------------------------------------------------------- 切り替え（タブ）
 
-let currentTab = 'night';
+let currentTab = 'trials';
 function showTab(name) {
   currentTab = name;
   document.querySelectorAll('.tabs button').forEach((b) => b.classList.toggle('on', b.dataset.tab === name));
-  for (const n of ['night', 'tonight', 'pop', 'history', 'parents', 'trials']) $(`pane-${n}`).hidden = n !== name;
+  for (const n of ['trials', 'pop', 'parents']) $(`pane-${n}`).hidden = n !== name;
 }
 document.querySelectorAll('.tabs button').forEach((b) => b.addEventListener('click', () => showTab(b.dataset.tab)));
 
 // ---------------------------------------------------------------- 経路
 
-// 来た晩の経路を集める：来たバブーは本番の勝負、来なかったバブー（来た個体でない席）は試しの勝負（仕様 11 の 9 節）
-function loadPaths(s) {
+// 来た晩の勝負をまとめて読む。今晩の見込みは読んだあとで朝に戻すので、あとから読み直せない
+function loadBattles(s) {
+  const bat = new Map();
+  for (const h of s.honban) bat.set(`honban:${h.i}`, call('battle', { kind: 'honban', i: h.i }));
+  for (const b of s.trials) bat.set(`trial:${b.i}`, call('battle', { kind: 'trial', i: b.i }));
+  for (const b of s.children) bat.set(`child:${b.i}`, call('battle', { kind: 'child', i: b.i }));
+  return bat;
+}
+
+// 来た晩の経路：来たバブーは本番の勝負、来なかったバブー（来た個体でない席）は試しの勝負（仕様 11 の 9 節）
+function pathsOf(s, bat) {
   const came = new Set(s.picks.map((q) => q.slot));
-  const visits = s.honban.map((h) => { const b = call('battle', { kind: 'honban', i: h.i }); return { frames: b.frames, fit: b.fit }; });
+  const visits = s.honban.map((h) => { const b = bat.get(`honban:${h.i}`); return { frames: b.frames, fit: b.fit }; });
   const others = s.trials.filter((b) => !came.has(b.slot))
-    .map((b) => { const r = call('battle', { kind: 'trial', i: b.i }); return { frames: r.frames, fit: r.fit, slot: b.slot }; });
+    .map((b) => { const r = bat.get(`trial:${b.i}`); return { frames: r.frames, fit: r.fit, slot: b.slot }; });
   return { visits, others };
+}
+
+// 盤の印：罠・影・毎朝置き直す・群れの遺伝子。替わると今晩の結果も替わりうる
+function boardSig(s) {
+  return JSON.stringify([s.year, s.day, s.board, s.shadows, s.auto_replace, s.pop.map((p) => p.values)]);
+}
+
+// 今晩の見込み：今の置き方で今晩を回し、勝負を読んでから朝に戻す。戻ると同じ運なので、次の日で進めるとこのとおりになる（仕様 13）
+function previewTonight() {
+  if (!state.tonight || state.stopped) return;
+  const before = state.mornings;
+  let s = null, bat = null, err = null;
+  try {
+    const r = call('evening', { stop: false });
+    s = r.summary;
+    if (s) bat = loadBattles(s);
+  } catch (e) { err = e; }
+  // 進めた分だけ戻す（来る日の晩は朝を 1 つ残す）
+  if (call('state').mornings > before) call('back', {});
+  if (err) { message(`今晩の見込みを出せない：${err.message}`); return; }
+  if (s && bat) setNight(s, bat, true);
 }
 
 // 終わりの印の色：畑に着いた・川流れ・そのほか
@@ -552,18 +583,20 @@ function drawEnd(g, frames, fit, r, off) {
   g.stroke();
 }
 
+const otherColor = (slot, a) => `hsla(${(slot * 67) % 360},55%,45%,${a})`;
+const VISIT_RGB = ['90,40,140', '10,110,80', '140,90,0'];
+
 function drawPaths(g) {
   g.save();
   // 来なかったバブー：薄い細い線。重なりを少しずらす
   for (const p of paths.others) {
     const off = ((p.slot % 7) - 3) * 1.5;
-    drawPath(g, p.frames, `hsla(${(p.slot * 67) % 360},55%,45%,0.5)`, 2, off);
+    drawPath(g, p.frames, otherColor(p.slot, 0.5), 2, off);
     drawEnd(g, p.frames, p.fit, 3.5, off);
   }
   // 来たバブー：濃い太い線
-  const cols = ['rgba(90,40,140,0.85)', 'rgba(10,110,80,0.85)', 'rgba(140,90,0,0.85)'];
   paths.visits.forEach((p, k) => {
-    drawPath(g, p.frames, cols[k % 3], 4, 0);
+    drawPath(g, p.frames, `rgba(${VISIT_RGB[k % 3]},0.85)`, 4, 0);
     drawEnd(g, p.frames, p.fit, 6.5, 0);
   });
   g.restore();
@@ -571,28 +604,44 @@ function drawPaths(g) {
 
 // ---------------------------------------------------------------- 晩
 
-const history = [];
+// 来た日の結果の欄に出すものを決める。s が null なら空にする
+function setNight(s, bat = null, preview = false) {
+  night = null;
+  paths = null;
+  if (s) {
+    try {
+      bat = bat || loadBattles(s);
+      night = { s, bat, preview };
+      paths = pathsOf(s, bat);
+    } catch (e) { message(`経路を読めない：${e.message}`); }
+  }
+  renderNight();
+}
 
-let lastSummary = null;
-function showSummary(s) {
-  lastSummary = s;
-  if (!s) { paths = null; $('night').innerHTML = '<p class="empty">まだ 1 日を終えていない。盤の上の「次の日」で進める</p>'; return; }
-  try { paths = loadPaths(s); } catch (e) { paths = null; message(`経路を読めない：${e.message}`); }
-  showTab('night');
-  const [head, headCls] = nightWords(s);
+function renderNight() {
+  if (!night) { $('night').innerHTML = '<p class="empty">まだ 1 日を終えていない。盤の上の「次の日」で進める。罠を動かすと、今晩の見込みが出る</p>'; return; }
+  const { s, preview } = night;
+  const [head, headCls] = nightWords(s, preview);
+  const title = preview ? `今晩（${dateText(s.year, s.day)}）の見込み` : dateText(s.year, s.day);
+  const note = preview ? '<div class="trial-note">今の置き方で今晩を回した結果。このまま次の日で進めると、このとおりになる</div>' : '';
+  const n = paths ? paths.visits.length + paths.others.length : 0;
+  const all = n ? `<div class="list-item all" data-kind="all">全員（${n} 匹）を同時に再生</div>` : '';
+  const bind = () => $('night').querySelectorAll('.list-item').forEach((el) => el.addEventListener('click', () => {
+    if (el.dataset.kind === 'all') replayAll(); else startReplay(el.dataset.kind, Number(el.dataset.i));
+  }));
   // ふだんの表示：来た 1 匹ごとに 1 行。押すと再生
-  let simple = `<div class="night-head">${dateText(s.year, s.day)}：<span class="${headCls}">${head}</span></div>`;
+  let simple = `<div class="night-head">${title}：<span class="${headCls}">${head}</span></div>${note}${all}`;
   for (const h of s.honban) {
     const [w, why, cls] = endWords(h.fit);
     simple += `<div class="list-item" data-kind="honban" data-i="${h.i}">${h.i + 1} 匹目：<span class="${cls}">${w}</span>（${why}）</div>`;
   }
   if (!detail) {
     $('night').innerHTML = simple + '<p class="empty">行を押すと盤で再生する</p>';
-    $('night').querySelectorAll('.list-item').forEach((el) => el.addEventListener('click', () => startReplay(el.dataset.kind, Number(el.dataset.i), s)));
+    bind();
     return;
   }
   const pick = (q) => `席${q.slot + 1}・種類${q.variant}・形${q.shape}・大きさ${q.size}`;
-  let html = `<div class="night-head">${dateText(s.year, s.day)}：来た ${s.count} 匹、<span class="${s.ate ? 'ate' : ''}">畑に着いた ${s.ate} 匹</span></div>`;
+  let html = `<div class="night-head">${title}：来た ${s.count} 匹、<span class="${s.ate ? 'ate' : ''}">畑に着いた ${s.ate} 匹</span></div>${note}${all}`;
   html += `<div>来た個体：${s.picks.map(pick).join('、')}</div>`;
   if (s.removed.length) html += `<div>片付けで消えた罠：${s.removed.map((t) => `${t.no} ${TRAP_NAMES[t.no]}（${t.x},${t.y}）`).join('、')}</div>`;
   html += '<h2>本番</h2>';
@@ -606,40 +655,47 @@ function showSummary(s) {
   html += '<h2>子</h2>';
   html += s.children.map((b) => `<div class="list-item" data-kind="child" data-i="${b.i}">番号 ${b.id}（親 ${b.parents ? b.parents.join('・') : '?'}）：${b.fitness}</div>`).join('') || '<div>なし（親と同じ子は捨てる）</div>';
   $('night').innerHTML = html;
-  $('night').querySelectorAll('.list-item').forEach((el) => el.addEventListener('click', () => startReplay(el.dataset.kind, Number(el.dataset.i), s)));
+  bind();
 }
 
-function addHistory(s) {
-  history.unshift(s);
-  drawHistory();
-}
-function drawHistory() {
-  const broke = history.filter((h) => h.ate).length;
-  const head = history.length ? `<div class="night-head">来た日 ${history.length}、うち突破された日 <span class="${broke ? 'res-bad' : 'res-good'}">${broke}</span></div>` : '';
-  $('history').innerHTML = head + history.slice(0, 300).map((h) => {
-    const [w, cls] = nightWords(h);
-    return `<div class="list-item">${dateText(h.year, h.day)}：<span class="${cls}">${w}</span>${detail ? `（来た ${h.count}、着いた ${h.ate}）` : ''}</div>`;
-  }).join('');
+// 試し・子の勝負は晩の初めの配置で戦う。本番の 1 匹目の前の配置がそれにあたる
+function nightLayout() {
+  const h = night && night.bat.get('honban:0');
+  return (h && h.layout) || state.board;
 }
 
-function startReplay(kind, i, s) {
+function runReplay(tracks, layout, info) {
   stopReplay();
-  let b;
-  try { b = call('battle', { kind, i }); } catch (e) { message(e.message); return; }
   // 狭い画面では結果の欄が盤より下にあるので、盤が見えるところまで動かす（仕様 16）
   if (narrow.matches) $('board').scrollIntoView({ block: 'center', behavior: 'smooth' });
-  // 試し・子の勝負は晩の初めの配置で戦う。本番の 1 匹目の前の配置がそれにあたる
-  let layout = b.layout;
-  if (!layout) { try { layout = call('battle', { kind: 'honban', i: 0 }).layout; } catch { layout = state.board; } }
-  replay = { frames: b.frames, layout, i: 0 };
-  const f = b.fit;
-  $('replay-info').textContent = `再生中：${kind === 'honban' ? '本番' : kind === 'trial' ? '成績付け' : '子'}（番号 ${b.id}）　成績 ${f.fitness}、届いた点 ${f.reach}、受けた値 ${f.damage}、${REASONS[f.reason] || ''}、${b.frames.length} コマ（盤をクリックで止める）`;
+  const len = Math.max(...tracks.map((t) => t.frames.length));
+  replay = { tracks, layout, i: 0, len };
+  $('replay-info').textContent = info;
   replay.timer = setInterval(() => {
     replay.i += 1;
-    if (replay.i >= replay.frames.length) { clearInterval(replay.timer); replay.i = replay.frames.length - 1; }
+    if (replay.i >= replay.len) { clearInterval(replay.timer); replay.i = replay.len - 1; }
     drawBoard();
   }, 30);
   drawBoard();
+}
+
+function startReplay(kind, i) {
+  const b = night && night.bat.get(`${kind}:${i}`);
+  if (!b) { message('勝負の記録が無い'); return; }
+  const f = b.fit;
+  runReplay([{ frames: b.frames, color: '#d33', trail: 'rgba(200,0,0,0.4)', r: 11 }], b.layout || nightLayout(),
+    `再生中：${kind === 'honban' ? '本番' : kind === 'trial' ? '成績付け' : '子'}（番号 ${b.id}）　成績 ${f.fitness}、届いた点 ${f.reach}、受けた値 ${f.damage}、${REASONS[f.reason] || ''}、${b.frames.length} コマ（盤をクリックで止める）`);
+}
+
+// 全員を同時に再生：来なかったバブーは小さい玉、来たバブーは大きい玉。色は経路の線と同じ
+function replayAll() {
+  if (!paths) return;
+  const tracks = [
+    ...paths.others.map((p) => ({ frames: p.frames, color: otherColor(p.slot, 0.9), trail: otherColor(p.slot, 0.35), r: 6 })),
+    ...paths.visits.map((p, k) => ({ frames: p.frames, color: `rgba(${VISIT_RGB[k % 3]},1)`, trail: `rgba(${VISIT_RGB[k % 3]},0.45)`, r: 10 })),
+  ].filter((t) => t.frames.length);
+  if (!tracks.length) return;
+  runReplay(tracks, nightLayout(), `再生中：全員 ${tracks.length} 匹（大きい玉が来たバブー。盤をクリックで止める）`);
 }
 
 function stopReplay() {
@@ -696,17 +752,24 @@ function skipQuiet() {
 
 // 進めるボタン：今晩を進め、来ない日を飛ばして次に来る日の朝で止まる。日付まで進めたあとの来ない日の朝なら、飛ばすだけ
 function advance() {
-  paths = null;
-  if (!state.tonight) { message(skipQuiet()); return; }
+  boardKey = null;
+  if (!state.tonight) { message(skipQuiet() || switchNote(), 'info'); return; }
   const r = call('evening', { stop: false });
   const n = r.summary;
-  showSummary(n);
-  addHistory(n);
-  // 晩の結果は、撃退したか突破されたかだけを出す
-  if (!n.ate) message('撃退した', 'good');
-  else message(n.ate === n.count ? '突破された' : `${n.count} 匹中 ${n.ate} 匹に突破された`, 'bad');
+  setNight(n);
   const err = skipQuiet();
-  if (err) message(err);
+  if (err) { message(err); return; }
+  // 晩の結果は、撃退したか突破されたかだけを出す。予定表で型を替えた朝なら添える
+  const [w, cls] = nightWords(n);
+  const sw = switchNote();
+  message(sw ? `${w}。${sw}` : w, cls === 'res-good' ? 'good' : 'bad');
+}
+
+// 予定表で今朝に型を替えた知らせ（替えていなければ空）
+function switchNote() {
+  const w = call('state').switched;
+  if (!w) return '';
+  return w.ok ? `予定表で「${w.name}」に替えた` : `予定表の「${w.name}」は置けない罠があり、替えていない`;
 }
 
 function guard(fn) {
@@ -724,48 +787,27 @@ $('btn-night').addEventListener('click', guard(advance));
 $('opt-detail').addEventListener('change', () => {
   detailPref = $('opt-detail').checked;
   localStorage.setItem('baboo-detail', detailPref ? '1' : '0');
-  const tab = currentTab;
   applyDetail();
-  if (lastSummary) showSummary(lastSummary);
-  drawHistory();
-  showTab(detail || (tab !== 'pop' && tab !== 'parents') ? tab : 'night');
+  renderNight();
 });
-$('btn-until').addEventListener('click', guard(() => {
-  const y = Number($('to-year').value) - 1, d = (Number($('to-month').value) - 1) * 28 + Number($('to-day').value) - 1;
-  const r = call('run_until', { year: y, day: d, stop_on_ate: $('opt-ate').checked });
-  if (!r.nights.length) { message('進める日が無い（もうその日の朝を過ぎている）', 'info'); return; }
-  paths = null;
-  for (const n of r.nights) addHistory({ ...n });
-  const last = r.nights[r.nights.length - 1];
-  const broke = r.nights.filter((n) => n.ate).length;
-  if ($('opt-ate').checked && last && last.ate) message(`来た日を ${r.nights.length} 回進めた。${shortDate(last.year, last.day)} に突破されて止めた`, 'bad');
-  else message(`来た日を ${r.nights.length} 回進めた（突破された日 ${broke}）`, broke ? 'bad' : 'info');
-  // 日付まで進めた間は勝負の記録を残さないので、晩の結果は出せない。来た晩の一覧を見せる
-  $('night').innerHTML = '<p class="empty">日付まで進めた間の来た日は、来た日の一覧に出している（勝負の記録は残さない）</p>';
-  showTab('history');
-}));
 $('btn-new').addEventListener('click', () => {
   stopReplay();
   message('');
   call('new_game', { seed: gameSeed() });
   call('set_record', { on: true });
-  history.length = 0;
-  $('history').innerHTML = '';
-  showSummary(null);
-  message(skipQuiet());
+  call('set_auto_replace', { on: $('opt-replace').checked });
+  setNight(null);
+  boardKey = null;
+  message(skipQuiet() || switchNote(), 'info');
   refresh();
 });
-// 戻る（仕様 13）：1 つ前の来る日の朝へ。来た晩の一覧も、その朝より後を消す
+// 戻る（仕様 13）：1 つ前の来る日の朝へ。運はそのまま（置き方を変えなければ同じ結果になる）
 $('btn-back').addEventListener('click', guard(() => {
-  const reroll = $('opt-reroll').checked ? 1 + Math.floor(Math.random() * 2 ** 52) : null;
-  const r = call('back', reroll === null ? {} : { reroll });
+  const r = call('back', {});
   if (!r.ok) { message('これより前の朝には戻れない', 'info'); return; }
-  history.splice(0, Math.max(0, history.length - r.mornings));
-  drawHistory();
-  showSummary(null);
-  let text = `${shortDate(r.year, r.day)} の朝に戻った`;
-  if (reroll !== null) text += call('state').tonight ? '（運を振り直した）' : '（運を振り直した。今日は来ない）';
-  message(text, 'info');
+  setNight(null);
+  boardKey = null;
+  message(`${shortDate(r.year, r.day)} の朝に戻った`, 'info');
 }));
 
 // 型（仕様 12）：罠の置き方に名前を付けて残し、呼び出す。自分の型はブラウザに保存する
@@ -914,7 +956,7 @@ function drawSchedule() {
       <input type="number" class="sd" min="1" max="28" value="${(r.day % 28) + 1}"> 日から
       <select class="st">${opts}</select>
       <button class="sx" title="この行を消す">消す</button></div>`;
-  }).join('') || '<span class="sched-note">行が無い。「行を足す」で、下の「型」で選んでいる型の行を足す（日付は明日か、最後の行の次の日）</span>';
+  }).join('');
 }
 // 欄の中身から予定表を作り直す
 function scheduleFromForm(skip = -1) {
@@ -951,8 +993,6 @@ $('btn-sched-add').addEventListener('click', guard(() => {
   putSchedule(sc);
 }));
 
-$('btn-restore').addEventListener('click', guard(() => { const r = call('restore_all'); message(`${r.restored} 個置き直した`, 'info'); }));
-$('field-level').addEventListener('change', guard(() => call('set_field_level', { n: Number($('field-level').value) })));
 $('opt-replace').addEventListener('change', guard(() => call('set_auto_replace', { on: $('opt-replace').checked })));
 
 // 盤の操作
@@ -963,7 +1003,7 @@ function cellOf(ev) {
   const sx = board.width / r.width, sy = board.height / r.height;
   return [Math.floor(((ev.clientX - r.left) * sx) / CELL), Math.floor(((ev.clientY - r.top) * sy) / CELL)];
 }
-// マウス：左で置く（影なら置き直す）、右で外す
+// マウス：左で置く、右で外す
 function mouseDown(ev) {
   if (replay) { stopReplay(); drawBoard(); return; }
   const [x, y] = cellOf(ev);
@@ -972,15 +1012,9 @@ function mouseDown(ev) {
     if (ev.button === 2) {
       if (!call('remove', { x, y }).ok) message('そのマスに罠の中心が無い');
     } else {
-      const sh = state.shadows.find((t) => t.x === x && t.y === y);
-      if (sh) {
-        const r = call('restore_shadow', sh);
-        if (!r.ok) message(`置き直せない：${r.error}`);
-      } else {
-        const r = call('place', { ...selectedTrap(), x, y });
-        if (!r.ok) message(`置けない：${r.error}`);
-        else if (r.warning) message(r.warning, 'warn');
-      }
+      const r = call('place', { ...selectedTrap(), x, y });
+      if (!r.ok) message(`置けない：${r.error}`);
+      else if (r.warning) message(r.warning, 'warn');
     }
   } catch (e) { message(e.message); }
   refresh();
@@ -1025,12 +1059,8 @@ function tap(ev) {
   closeTapMenu();
   if (state.stopped) { message('成績付けのあとで止まっている間は、盤を替えられない'); return; }
   try {
-    const sh = state.shadows.find((t) => t.x === x && t.y === y);
     const on = state.board.find((t) => trapCells(t).some(([cx, cy]) => cx === x && cy === y));
-    if (sh) {
-      const r = call('restore_shadow', sh);
-      if (!r.ok) message(`置き直せない：${r.error}`);
-    } else if (on) {
+    if (on) {
       openTapMenu(on);
     } else {
       const r = call('place', { ...selectedTrap(), x, y });
@@ -1109,7 +1139,7 @@ function startTrials() {
   if (trialJob) return;
   if (state.stopped) { message('成績付けのあとで止まっている間は試せない'); return; }
   const [ty, td] = targetDate();
-  if (absDay(ty, td) <= absDay(state.year, state.day)) { message('上の日付が今日より前。「まとめて進める」の日付を先にする'); return; }
+  if (absDay(ty, td) <= absDay(state.year, state.day)) { message('突破率を計算するの日付が今日より前。日付を先にする'); return; }
   const n = Number($('trial-n').value);
   const scene = call('scene');
   // 並べる数：論理コアの数から 1 つ残し、4 まで
@@ -1121,12 +1151,12 @@ function startTrials() {
     schedule: state.schedule.on ? state.schedule.rows.filter((q) => q.year * 168 + q.day > state.year * 168 + state.day).map((q) => ({ abs: q.year * 168 + q.day, name: q.name })) : [],
   };
   trialJob = job;
-  // i 回目の運は 種の元 base ＋ i。運を固定するときは base 0（i 回目はいつも種 i）、外すと押すたびに取り直す
-  job.base = $('opt-trial-fixed').checked ? 0 : Math.floor(Math.random() * 2 ** 40);
+  // i 回目の運は 種の元 base ＋ i。base は押すたびに取り直す
+  job.base = Math.floor(Math.random() * 2 ** 40);
   const seeds = Array.from({ length: n }, (_, i) => job.base + i + 1);
   for (let k = 0; k < w; k++) {
     const part = seeds.filter((_, i) => i % w === k);
-    const wk = new Worker('worker.js?v=b570bba17b');
+    const wk = new Worker('worker.js?v=b59ab883c5');
     wk.onmessage = (ev) => {
       if (trialJob !== job) return;
       const m = ev.data;
@@ -1177,9 +1207,7 @@ function drawTrials() {
   const firsts = runs.map(firstBreach);
   const broken = firsts.filter((x) => x !== null).sort((x, y) => x - y);
   const safe = n - broken.length;
-  const boardText = job.board.length ? job.board.map((t) => `${TRAP_NAMES[t.no]}（${t.x},${t.y}）`).join('、') : '罠なし';
-  let html = `<div class="night-head">${shortDate(...job.from)} の朝から ${shortDate(...job.to)} の朝まで、運だけを替えて ${n} 回</div>`;
-  html += `<div class="trial-note">盤：${boardText}。毎朝置き直す：${job.autoReplace ? 'あり' : 'なし'}</div>`;
+  let html = `<div class="night-head">${shortDate(...job.from)} の朝から ${shortDate(...job.to)} の朝まで、${n} 回試行</div>`;
   if (job.schedule && job.schedule.length) html += `<div class="trial-note">予定表：${esc(job.schedule.map((q) => `${shortDate(Math.floor(q.abs / 168), q.abs % 168)} ${q.name}`).join('、'))}</div>`;
 
   // 1. 初めて突破されるまで
@@ -1203,19 +1231,7 @@ function drawTrials() {
   html += '<h3>2. 無傷の率</h3><canvas id="trial-chart" width="760" height="220"></canvas>';
   html += `<div class="trial-note">その日の朝までに一度も突破されていない回の割合${job.schedule && job.schedule.length ? '。橙の点線は、予定表で型を替えた朝' : ''}</div>`;
 
-  // 3. 残った血筋
-  const lines = {};
-  for (const r of runs) {
-    const set = [...new Set(r.founders)];
-    const k = set.length === 1 ? `${set[0]} 番` : 'まざり';
-    lines[k] = (lines[k] || 0) + 1;
-  }
-  html += `<h3>3. ${shortDate(...job.to)} の朝に群れに残った血筋</h3>`;
-  html += '<div class="trial-bars">' + Object.entries(lines).sort((x, y) => y[1] - x[1]).map(([k, c]) =>
-    `<div class="bar-row"><span class="bar-name">${k}</span><span class="bar" style="width:${(300 * c) / n}px"></span><span>${c} 回（${pct(c, n)}）</span></div>`).join('') + '</div>';
-  html += '<div class="trial-note">18 体がみな同じ初めの個体の血筋なら、その番号。2 つ以上がいれば、まざり</div>';
-
-  // 4. 突破の仕方
+  // 3. 突破のされ方
   const byTrap = {};
   let noChoice = 0;
   for (const r of runs) {
@@ -1226,7 +1242,7 @@ function drawTrials() {
       row[actCol(act)] += c;
     }
   }
-  html += '<h3>4. 突破の仕方</h3>';
+  html += '<h3>3. 突破のされ方</h3>';
   const rows = Object.entries(byTrap).sort((x, y) => Number(x[0]) - Number(y[0]));
   if (rows.length) {
     html += '<table class="trial-table"><tr><th>罠</th><th>選んだ回数</th>' + ACT_COLS.map((w) => `<th>${w}</th>`).join('') + '</tr>';
@@ -1238,25 +1254,8 @@ function drawTrials() {
   }
   html += `<div class="trial-note">初めて突破された日の、畑に着いた本番の勝負で、罠の前で選んだ行動。${noChoice ? `罠の前で行動を選ばずに着いた回が ${noChoice}。` : ''}${broken.length ? '' : '突破された回が無い。'}</div>`;
 
-  // 5. 1 回分を開く
-  const pick = [];
-  if (broken.length) {
-    const at = (x) => runs[firsts.indexOf(x)];
-    pick.push(['いちばん早く突破された回', at(broken[0])]);
-    pick.push(['真ん中の日に突破された回', at(broken[Math.floor((broken.length - 1) / 2)])]);
-    pick.push(['いちばん遅く突破された回', at(broken[broken.length - 1])]);
-  }
-  if (safe) pick.push(['最後まで無傷だった回', runs[firsts.indexOf(null)]]);
-  html += '<h3>5. 1 回分を開く</h3><div class="trial-note">その回の運で、試した朝に戻る。「次の日」や「まとめて進める」で同じ道をたどる。戻るは使えなくなる</div>';
-  html += pick.map(([w, r]) => {
-    const f = firstBreach(r);
-    return `<div class="list-item trial-open" data-i="${r.i}">${w}：${r.i} 回目（${f === null ? '無傷' : `${dateOfAbs(f)} に突破`}）</div>`;
-  }).join('');
-  html += `<div class="row small">回目を選んで開く <input type="number" id="trial-seed" min="1" max="${job.n}" value="1" style="width:6em"> <button id="btn-trial-open">開く</button></div>`;
   $('trials').innerHTML = html;
   drawTrialChart(job, firsts, a0, a1);
-  $('trials').querySelectorAll('.trial-open').forEach((el) => el.addEventListener('click', guard(() => openTrial(Number(el.dataset.i)))));
-  $('btn-trial-open').addEventListener('click', guard(() => openTrial(Number($('trial-seed').value))));
 }
 
 function drawTrialChart(job, firsts, a0, a1) {
@@ -1301,102 +1300,14 @@ function drawTrialChart(job, firsts, a0, a1) {
   g.stroke();
 }
 
-// 1 回分を開く：試した朝の場面を呼び出し、その回の運にする
-function openTrial(i) {
-  const job = trialResult;
-  if (!job || !(i >= 1 && i <= job.n)) { message('その回目は無い'); return; }
-  if (state.stopped) { message('成績付けのあとで止まっている間は開けない'); return; }
-  call('load_scene', { scene: job.scene });
-  call('reroll', { seed: job.base + i });
-  call('set_record', { on: true });
-  history.length = 0;
-  drawHistory();
-  showSummary(null);
-  const err = skipQuiet();
-  const r = job.runs.find((q) => q.i === i);
-  const f = r ? firstBreach(r) : null;
-  message(err || `${i} 回目の運で ${shortDate(...job.from)} の朝に戻した${r ? `（${f === null ? '最後まで無傷' : `${dateOfAbs(f)} に突破される`}）` : ''}`, 'info');
-}
-
 $('btn-trials').addEventListener('click', guard(startTrials));
 $('game-toggle').addEventListener('click', () => $('game-group').classList.toggle('open'));
 $('btn-trials-stop').addEventListener('click', () => finishTrials());
 
-// ---------------------------------------------------------------- 場面の保存（仕様 15）
-
-// 保存の形：{ v: 1, list: [{ name, year, day, saved, scene }] }。scene は WASM の場面の JSON（中に自分の版を持つ）。
-// 中身が丸ごと読めないときは、上書きして消さないよう保存を止める（型と同じ）
-const SCENE_KEY = 'baboo-scenes', SCENE_LIST_VERSION = 1;
-let sceneBroken = false;
-function myScenes() {
-  sceneBroken = false;
-  const text = localStorage.getItem(SCENE_KEY);
-  if (!text) return [];
-  try {
-    const d = JSON.parse(text);
-    if (d && d.v === SCENE_LIST_VERSION && Array.isArray(d.list)) return d.list;
-  } catch { /* 下で知らせる */ }
-  sceneBroken = true;
-  return [];
-}
-function setMyScenes(list) { localStorage.setItem(SCENE_KEY, JSON.stringify({ v: SCENE_LIST_VERSION, list })); }
-function drawScenes(select) {
-  const esc = (t) => t.replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`);
-  const list = myScenes();
-  $('scene').innerHTML = list.length
-    ? list.map((s, i) => `<option value="${i}">${esc(String(s.name))}（${shortDate(s.year, s.day)}）</option>`).join('')
-    : '<option value="">（保存した場面は無い）</option>';
-  if (select !== undefined) $('scene').value = String(select);
-  const has = list.length > 0;
-  $('btn-scene-load').disabled = !has;
-  $('btn-scene-del').disabled = !has;
-  if (sceneBroken) message('保存した場面を読めない。場面の保存と消すは止めている', 'warn');
-}
-$('btn-scene-save').addEventListener('click', guard(() => {
-  if (state.stopped) { message('成績付けのあとで止まっている間は保存できない'); return; }
-  const list = myScenes();
-  if (sceneBroken) { message('保存した場面を読めないので、上書きしないよう保存を止めている'); return; }
-  const name = (prompt('場面の名前', `${shortDate(state.year, state.day)} の場面`) || '').trim();
-  if (!name) return;
-  const at = list.findIndex((s) => s && s.name === name);
-  if (at >= 0 && !confirm(`「${name}」はもうある。上書きしますか`)) return;
-  const s = { name, year: state.year, day: state.day, saved: new Date().toISOString(), scene: call('scene') };
-  if (at >= 0) list[at] = s; else list.push(s);
-  try { setMyScenes(list); } catch { message('ブラウザの保存の場所が足りない。古い場面を消してください'); return; }
-  drawScenes(at >= 0 ? at : list.length - 1);
-  message(`「${name}」を保存した`, 'info');
-}));
-$('btn-scene-load').addEventListener('click', guard(() => {
-  const s = myScenes()[Number($('scene').value)];
-  if (!s) return;
-  if (state.stopped) { message('成績付けのあとで止まっている間は呼び出せない'); return; }
-  call('load_scene', { scene: s.scene });
-  call('set_record', { on: true });
-  saveSchedule();
-  history.length = 0;
-  drawHistory();
-  showSummary(null);
-  message(`「${s.name}」を呼び出した（${shortDate(s.year, s.day)} の朝。これより前には戻れない）`, 'info');
-}));
-$('btn-scene-del').addEventListener('click', guard(() => {
-  const list = myScenes();
-  if (sceneBroken) { message('保存した場面を読めないので、消すのを止めている'); return; }
-  const i = Number($('scene').value);
-  const s = list[i];
-  if (!s || !confirm(`「${s.name}」を消しますか`)) return;
-  list.splice(i, 1);
-  setMyScenes(list);
-  drawScenes();
-  message(`「${s.name}」を消した`, 'info');
-}));
-
 // 狭い画面と広い画面を行き来したとき（仕様 16 の 1 節）
 narrow.addEventListener('change', () => {
-  const tab = currentTab;
   applyDetail();
-  if (lastSummary) showSummary(lastSummary);
-  drawHistory();
-  showTab(detail || (tab !== 'pop' && tab !== 'parents') ? tab : 'night');
+  renderNight();
   if (trialResult) drawTrials();
 });
 
