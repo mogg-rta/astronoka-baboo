@@ -317,3 +317,5 @@ details.unused { margin-top: 10px; font-size: 12px; color: var(--muted); }
   .pane { min-height: 160px; padding: 10px; }
   .pane table { display: block; overflow-x: auto; width: auto; max-width: 100%; }
 }
+/* ランク・番号の見出しは折らない（12/17） */
+#pop-table th:nth-child(-n+2) { white-space: nowrap; }

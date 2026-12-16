@@ -1,12 +1,14 @@
 // バブー戦の道具の画面。計算は WASM（crates/web）に JSON の命令を送って行う（仕様 11）
-import { TRAP_NAMES, TRAP_SHORT, TRAP_ROWS, GROUPS, ACTIONS, GENE_SECTIONS, GENE_UNUSED, GENE_HELP, REASONS } from './names.js?v=b59ab883c5';
+import { TRAP_NAMES, TRAP_SHORT, TRAP_ROWS, GROUPS, ACTIONS, GENE_SECTIONS, GENE_UNUSED, GENE_HELP, REASONS } from './names.js?v=61e3cd791c';
 
 const $ = (id) => document.getElementById(id);
 const enc = new TextEncoder(), dec = new TextDecoder();
 let wasm = null;
 let TERRAIN = [], TRAPS = [], GENES = [];
 let state = null;
-let selected = 0;          // 集団の欄で選んだ席
+let selected = 0;          // 集団の欄で選んだ席（画面ではランク）
+// 画面に出す数は 1 から数える（ふつうの人に合わせる）。中の番号・席・種類・形・大きさは 0 から。座標と行動の番号は詳しく出すの研究用なので 0 のまま
+const no = (id) => (id == null ? '?' : id + 1);
 let replay = null;         // 再生中の勝負 { tracks: [{ frames, color, trail, r }], layout, i, len, timer }
 let placeMap = [];         // 選んでいる罠と向きで、マスごとに中心に置けるか（"ok"・"over"・わけ）
 let hover = null;          // カーソルのあるマス [x, y]
@@ -48,11 +50,11 @@ function message(text, kind = 'err') {
 }
 
 async function start() {
-  const bin = await fetch('baboo_web.wasm?v=b59ab883c5').then((r) => r.arrayBuffer());
+  const bin = await fetch('baboo_web.wasm?v=61e3cd791c').then((r) => r.arrayBuffer());
   wasm = (await WebAssembly.instantiate(bin, {})).instance;
   let text;
   try {
-    const r = await fetch('gamedata.json?v=b59ab883c5');
+    const r = await fetch('gamedata.json?v=61e3cd791c');
     if (!r.ok) throw new Error();
     text = await r.text();
   } catch {
@@ -436,7 +438,8 @@ function drawBoard() {
       g.beginPath();
       g.arc(x * CELL + CELL / 2, y * CELL + CELL / 2 - Math.min(z, 60) / 4, t.r, 0, 7);
       g.fill();
-      if (t.r >= 10) {
+      // 玉の中の数は勝負の中の状態。全員の再生ではバブーの番号と見まちがえるので、1 匹の再生のときだけ出す
+      if (replay.tracks.length === 1) {
         g.fillStyle = '#fff';
         g.font = '10px sans-serif';
         g.textAlign = 'center';
@@ -457,18 +460,18 @@ function actionPick(values, members) {
 function drawPop() {
   const t = $('pop-table');
   const groups = GROUPS.map(([, full], i) => `<th title="${full} の前で選ぶ行動">${GROUP_WORDS[i]}</th>`).join('');
-  let html = `<tr><th>席</th><th>番号</th><th title="ビットが多い初めの個体と、その割合（2 番目まで）">血筋</th><th>成績</th>${groups}</tr>`;
+  let html = `<tr><th>ランク</th><th>番号</th><th title="ビットが多い初めの個体と、その割合（2 番目まで）">血筋</th><th>成績</th>${groups}</tr>`;
   for (const p of state.pop) {
     // 血筋：ビットがいちばん多い初めの個体と、2 番目（いれば）
     const order = p.shares.map((c, k) => [c, k]).filter(([c]) => c > 0).sort((x, y) => y[0] - x[0] || x[1] - y[1]);
-    const line = order.slice(0, 2).map(([c, k]) => `${k}（${Math.round((c / 528) * 100)}%）`).join('・');
+    const line = order.slice(0, 2).map(([c, k]) => `${k + 1}（${Math.round((c / 528) * 100)}%）`).join('・');
     const acts = GROUPS.map(([, , m]) => {
       const a = actionPick(p.values, m);
       return a.length === 1 ? `<td class="a-${a[0]}">${ACT_WORDS[a[0]]}</td>` : `<td class="tie-cell" title="同じ値。乱数で決まる">${a.map((x) => `<span>${ACT_WORDS[x]}</span>`).join('か')}</td>`;
     }).join('');
     const cls = [p.slot === selected ? 'sel' : '', state.parents.includes(p.slot) ? 'parent' : ''].join(' ');
     const come = p.slot < (state.tonight || 0) ? `<span class="come" title="今日 ${p.slot + 1} 匹目に来る">来る</span>` : '';
-    html += `<tr class="${cls}" data-slot="${p.slot}"><td>${p.slot + 1}${come}</td><td>${p.id}</td><td>${line}</td><td>${p.fitness}</td>${acts}</tr>`;
+    html += `<tr class="${cls}" data-slot="${p.slot}"><td>${p.slot + 1}${come}</td><td>${no(p.id)}</td><td>${line}</td><td>${p.fitness}</td>${acts}</tr>`;
   }
   t.innerHTML = html;
   t.querySelectorAll('tr[data-slot]').forEach((tr) => tr.addEventListener('click', () => { selected = Number(tr.dataset.slot); drawPop(); drawDetail(); }));
@@ -494,7 +497,7 @@ function drawDetail() {
     act += '</tr>';
   }
   act += '</table>';
-  let html = `<h2>席 ${selected + 1}（番号 ${p.id}）の遺伝子</h2>`;
+  let html = `<h2>ランク ${selected + 1}（番号 ${no(p.id)}）の遺伝子</h2>`;
   html += `<h3>罠の前の行動（色の欄を選ぶ。名前に乗せると説明）</h3>${act}`;
   for (const [title, list] of GENE_SECTIONS) html += `<h3>${title}</h3><div class="genes">${list.map(cell).join('')}</div>`;
   html += `<details class="unused"><summary>効かない遺伝子（${GENE_UNUSED.length} 本）</summary><div class="genes">${GENE_UNUSED.map((k) => cell([k])).join('')}</div></details>`;
@@ -640,7 +643,7 @@ function renderNight() {
     bind();
     return;
   }
-  const pick = (q) => `席${q.slot + 1}・種類${q.variant}・形${q.shape}・大きさ${q.size}`;
+  const pick = (q) => `ランク${q.slot + 1}・種類${q.variant + 1}・形${q.shape + 1}・大きさ${q.size + 1}`;
   let html = `<div class="night-head">${title}：来た ${s.count} 匹、<span class="${s.ate ? 'ate' : ''}">畑に着いた ${s.ate} 匹</span></div>${note}${all}`;
   html += `<div>来た個体：${s.picks.map(pick).join('、')}</div>`;
   if (s.removed.length) html += `<div>片付けで消えた罠：${s.removed.map((t) => `${t.no} ${TRAP_NAMES[t.no]}（${t.x},${t.y}）`).join('、')}</div>`;
@@ -648,12 +651,12 @@ function renderNight() {
   for (const h of s.honban) {
     const f = h.fit;
     const ate = f.state === 6;
-    html += `<div class="list-item" data-kind="honban" data-i="${h.i}"><span class="${ate ? 'ate' : ''}">${h.i + 1} 匹目（番号 ${h.id ?? '?'}）：成績 ${f.fitness}${ate ? '、畑に着いた' : ''}</span>　届いた点 ${f.reach}・受けた値 ${f.damage}・${REASONS[f.reason] || ''}</div>`;
+    html += `<div class="list-item" data-kind="honban" data-i="${h.i}"><span class="${ate ? 'ate' : ''}">${h.i + 1} 匹目（番号 ${no(h.id)}）：成績 ${f.fitness}${ate ? '、畑に着いた' : ''}</span>　届いた点 ${f.reach}・受けた値 ${f.damage}・${REASONS[f.reason] || ''}</div>`;
   }
   html += '<h2>成績付け</h2>';
-  html += s.trials.map((b) => `<div class="list-item" data-kind="trial" data-i="${b.i}">席 ${b.slot + 1}（番号 ${b.id}）：${b.fitness}</div>`).join('');
+  html += s.trials.map((b) => `<div class="list-item" data-kind="trial" data-i="${b.i}">ランク ${b.slot + 1}（番号 ${no(b.id)}）：${b.fitness}</div>`).join('');
   html += '<h2>子</h2>';
-  html += s.children.map((b) => `<div class="list-item" data-kind="child" data-i="${b.i}">番号 ${b.id}（親 ${b.parents ? b.parents.join('・') : '?'}）：${b.fitness}</div>`).join('') || '<div>なし（親と同じ子は捨てる）</div>';
+  html += s.children.map((b) => `<div class="list-item" data-kind="child" data-i="${b.i}">番号 ${no(b.id)}（親 ${b.parents ? b.parents.map(no).join('・') : '?'}）：${b.fitness}</div>`).join('') || '<div>なし（親と同じ子は捨てる）</div>';
   $('night').innerHTML = html;
   bind();
 }
@@ -684,7 +687,7 @@ function startReplay(kind, i) {
   if (!b) { message('勝負の記録が無い'); return; }
   const f = b.fit;
   runReplay([{ frames: b.frames, color: '#d33', trail: 'rgba(200,0,0,0.4)', r: 11 }], b.layout || nightLayout(),
-    `再生中：${kind === 'honban' ? '本番' : kind === 'trial' ? '成績付け' : '子'}（番号 ${b.id}）　成績 ${f.fitness}、届いた点 ${f.reach}、受けた値 ${f.damage}、${REASONS[f.reason] || ''}、${b.frames.length} コマ（盤をクリックで止める）`);
+    `再生中：${kind === 'honban' ? '本番' : kind === 'trial' ? '成績付け' : '子'}（番号 ${no(b.id)}）　成績 ${f.fitness}、届いた点 ${f.reach}、受けた値 ${f.damage}、${REASONS[f.reason] || ''}、${b.frames.length} コマ（盤をクリックで止める）`);
 }
 
 // 全員を同時に再生：来なかったバブーは小さい玉、来たバブーは大きい玉。色は経路の線と同じ
@@ -711,12 +714,12 @@ const parentPick = {};
 function showParents() {
   const box = $('parents');
   const opts = GENES.map((g) => `<option value="${g.k}">${g.k} ${g.name}</option>`).join('');
-  const row = (slot) => `<div>席 ${slot + 1}（番号 ${state.pop[slot].id}、成績 ${state.pop[slot].fitness}）
+  const row = (slot) => `<div>ランク ${slot + 1}（番号 ${no(state.pop[slot].id)}、成績 ${state.pop[slot].fitness}）
     <select class="pg" data-slot="${slot}">${opts}</select> <select class="pv" data-slot="${slot}"></select>
     <button class="pa" data-slot="${slot}">書き換える</button></div>`;
   box.innerHTML = `<div class="parents-box"><h2>次の親</h2>
-    <div>次に来た日に子を作るときの 1 世代目の親は、席 1・2（前に来た日に並べた 1 位・2 位）。2 世代目からは、子を入れて並べ替えたあとの上位 2 体が親になる</div>
-    <div>席 1・2 は今日の本番で先に来る個体でもある。書き換えると、本番・成績付け・子のすべてにその中身で出る</div>
+    <div>次に来た日に子を作るときの 1 世代目の親は、ランク 1・2（前に来た日に並べた 1 位・2 位）。2 世代目からは、子を入れて並べ替えたあとの上位 2 体が親になる</div>
+    <div>ランク 1・2 は今日の本番で先に来る個体でもある。書き換えると、本番・成績付け・子のすべてにその中身で出る</div>
     ${row(state.parents[0])}${row(state.parents[1])}</div>`;
   box.querySelectorAll('.pg').forEach((s) => { if (parentPick[s.dataset.slot] !== undefined) s.value = parentPick[s.dataset.slot]; });
   const fill = (slot) => {
@@ -736,7 +739,7 @@ function showParents() {
     const bits = Number(box.querySelector(`.pv[data-slot="${slot}"]`).value);
     call('set_gene_bits', { slot, k, bits });
     refresh();
-    message(`席 ${slot + 1} の ${GENES[k].name} を書き換えた`, 'info');
+    message(`ランク ${slot + 1} の ${GENES[k].name} を書き換えた`, 'info');
   }));
 }
 
@@ -1156,7 +1159,7 @@ function startTrials() {
   const seeds = Array.from({ length: n }, (_, i) => job.base + i + 1);
   for (let k = 0; k < w; k++) {
     const part = seeds.filter((_, i) => i % w === k);
-    const wk = new Worker('worker.js?v=b59ab883c5');
+    const wk = new Worker('worker.js?v=61e3cd791c');
     wk.onmessage = (ev) => {
       if (trialJob !== job) return;
       const m = ev.data;
