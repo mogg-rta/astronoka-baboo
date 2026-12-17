@@ -21,9 +21,9 @@ function call(cmd, args = {}) {
 
 async function ready() {
   if (wasm) return;
-  const bin = await fetch('baboo_web.wasm?v=7168f1c837').then((r) => r.arrayBuffer());
+  const bin = await fetch('baboo_web.wasm?v=077644be2a').then((r) => r.arrayBuffer());
   wasm = (await WebAssembly.instantiate(bin, {})).instance;
-  const text = await fetch('gamedata.json?v=7168f1c837').then((r) => r.text());
+  const text = await fetch('gamedata.json?v=077644be2a').then((r) => r.text());
   const r = send('init', text, 1);
   if (!r.ok) throw new Error(r.error);
 }

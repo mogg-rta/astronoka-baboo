@@ -1,5 +1,5 @@
 // バブー戦の道具の画面。計算は WASM（crates/web）に JSON の命令を送って行う（仕様 11）
-import { TRAP_NAMES, TRAP_SHORT, TRAP_ROWS, GROUPS, ACTIONS, GENE_SECTIONS, GENE_UNUSED, GENE_HELP, REASONS } from './names.js?v=7168f1c837';
+import { TRAP_NAMES, TRAP_SHORT, TRAP_ROWS, GROUPS, ACTIONS, GENE_SECTIONS, GENE_UNUSED, GENE_HELP, REASONS } from './names.js?v=077644be2a';
 
 const $ = (id) => document.getElementById(id);
 const enc = new TextEncoder(), dec = new TextDecoder();
@@ -50,11 +50,11 @@ function message(text, kind = 'err') {
 }
 
 async function start() {
-  const bin = await fetch('baboo_web.wasm?v=7168f1c837').then((r) => r.arrayBuffer());
+  const bin = await fetch('baboo_web.wasm?v=077644be2a').then((r) => r.arrayBuffer());
   wasm = (await WebAssembly.instantiate(bin, {})).instance;
   let text;
   try {
-    const r = await fetch('gamedata.json?v=7168f1c837');
+    const r = await fetch('gamedata.json?v=077644be2a');
     if (!r.ok) throw new Error();
     text = await r.text();
   } catch {
@@ -849,6 +849,8 @@ const BUILTIN_TEMPLATES = [
     { no: 38, x: 5, y: 3, dir: 1 }, { no: 18, x: 5, y: 5, dir: 3 },
     { no: 24, x: 5, y: 7, dir: 2 }, { no: 25, x: 7, y: 7, dir: 2 },
   ] },
+  // 罠を全部外す（食べさせてゴールデン強化種をねらう区切りなど）。突破率では、罠なしの晩を突破に数えない（仕様 14）
+  { name: '罠なし', traps: [] },
 ];
 // 保存の形：{ v: 1, list: [{ name, traps: [{ no, x, y, dir }] }] }。読めない型は一覧から外す。
 // 中身が丸ごと読めないとき（壊れている、新しい版の形）は、上書きして消さないよう保存を止める
@@ -1181,7 +1183,8 @@ function startTrials() {
     scene, n, runs: [], doneWorkers: 0, workers: [], t0: performance.now(),
     from: [state.year, state.day], to: [ty, td],
     board: state.board.map(({ no, x, y, dir }) => ({ no, x, y, dir })), autoReplace: state.auto_replace,
-    schedule: state.schedule.on ? state.schedule.rows.filter((q) => q.year * 168 + q.day > state.year * 168 + state.day).map((q) => ({ abs: q.year * 168 + q.day, name: q.name })) : [],
+    schedule: state.schedule.on ? state.schedule.rows.filter((q) => q.year * 168 + q.day > state.year * 168 + state.day).map((q) => ({ abs: q.year * 168 + q.day, name: q.name, empty: !q.traps.length })) : [],
+    startEmpty: state.schedule.on && state.schedule.rows.some((q) => q.year * 168 + q.day === state.year * 168 + state.day && !q.traps.length),
   };
   trialJob = job;
   // i 回目の運は 種の元 base ＋ i。base は押すたびに取り直す
@@ -1189,7 +1192,7 @@ function startTrials() {
   const seeds = Array.from({ length: n }, (_, i) => job.base + i + 1);
   for (let k = 0; k < w; k++) {
     const part = seeds.filter((_, i) => i % w === k);
-    const wk = new Worker('worker.js?v=7168f1c837');
+    const wk = new Worker('worker.js?v=077644be2a');
     wk.onmessage = (ev) => {
       if (trialJob !== job) return;
       const m = ev.data;
@@ -1226,9 +1229,9 @@ function finishTrials(err) {
   showTab('trials');
 }
 
-// 1 本の初めて突破された日（無ければ null）
+// 1 本の初めて突破された日（無ければ null）。罠なしの晩（q[3]）は数えない
 function firstBreach(r) {
-  const x = r.nights.find((q) => q[2] > 0);
+  const x = r.nights.find((q) => q[2] > 0 && !q[3]);
   return x ? x[0] : null;
 }
 
@@ -1262,7 +1265,8 @@ function drawTrials() {
 
   // 2. 無傷の率の図
   html += '<h3>2. 無傷の率</h3><canvas id="trial-chart" width="760" height="220"></canvas>';
-  html += `<div class="trial-note">その日の朝までに一度も突破されていない回の割合${job.schedule && job.schedule.length ? '。橙の点線は、予定表で型を替えた朝' : ''}</div>`;
+  const bands = emptyBands(job, a0, a1);
+  html += `<div class="trial-note">その日の朝までに一度も突破されていない回の割合${job.schedule && job.schedule.length ? '。橙の点線は、予定表で型を替えた朝' : ''}${bands.length ? '。灰色の帯は罠なしの区切りで、その間の晩は突破に数えない' : ''}</div>`;
 
   // 3. 突破のされ方
   const byTrap = {};
@@ -1291,6 +1295,19 @@ function drawTrials() {
   drawTrialChart(job, firsts, a0, a1);
 }
 
+// 罠なしの区切り [始まり, 終わり) の並び。始まりの朝の置いた形と、予定表の行から決める
+function emptyBands(job, a0, a1) {
+  const out = [];
+  let from = job.startEmpty ? a0 : null;
+  for (const q of job.schedule || []) {
+    if (q.abs <= a0 || q.abs > a1) continue;
+    if (q.empty && from === null) from = q.abs;
+    else if (!q.empty && from !== null) { out.push([from, q.abs]); from = null; }
+  }
+  if (from !== null) out.push([from, a1]);
+  return out;
+}
+
 function drawTrialChart(job, firsts, a0, a1) {
   const cv = $('trial-chart');
   // 欄の幅に合わせる（760px まで）
@@ -1314,6 +1331,9 @@ function drawTrialChart(job, firsts, a0, a1) {
     g.beginPath(); g.moveTo(X(a), T); g.lineTo(X(a), T + Ht); g.stroke();
     if (i % step === 0) g.fillText(a % 168 === 0 ? `${a / 168 + 1}年1/1` : `${Math.floor((a % 168) / 28) + 1}/1`, X(a), T + Ht + 16);
   });
+  // 罠なしの区切り：灰色の帯
+  g.fillStyle = 'rgba(120, 130, 140, 0.15)';
+  for (const [s, e] of emptyBands(job, a0, a1)) g.fillRect(X(s), T, X(e) - X(s), Ht);
   // 予定表で型を替えた朝（仕様 17）：点線と型の名前
   g.save();
   g.strokeStyle = '#d9822b'; g.fillStyle = '#b8681c'; g.lineWidth = 1.5; g.setLineDash([4, 3]); g.textAlign = 'left';
