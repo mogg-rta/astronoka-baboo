@@ -217,6 +217,13 @@ tr.parent td:first-child { background: #dcecfb; }
 .genes { display: grid; grid-template-columns: repeat(auto-fill, minmax(8.5em, 1fr)); gap: 3px 12px; font-size: 12px; }
 .genes span { cursor: help; }
 .genes span b { font-weight: 400; color: var(--muted); margin-right: 4px; }
+/* 「● を出す」：値の横の小さな ● 8 個（左から 1〜8 個目） */
+.dots-toggle { margin-left: 14px; font-size: 13px; font-weight: 400; color: var(--muted); }
+#detail.with-dots .genes { grid-template-columns: repeat(auto-fill, minmax(13em, 1fr)); }
+.md { display: inline-flex; gap: 1px; margin-left: 5px; vertical-align: middle; }
+.md i { width: 7px; height: 7px; border: 1px solid var(--accent); border-radius: 50%; box-sizing: border-box; }
+.md i.on { background: var(--accent); }
+.act-table .md { display: flex; margin: 2px 0 0; }
 details.unused { margin-top: 10px; font-size: 12px; color: var(--muted); }
 
 .parents-box select { max-width: 12em; }
@@ -319,3 +326,11 @@ details.unused { margin-top: 10px; font-size: 12px; color: var(--muted); }
 }
 /* ランク・番号の見出しは折らない（12/17） */
 #pop-table th:nth-child(-n+2) { white-space: nowrap; }
+/* 次の親の ● 8 個：クリックで付け外し。下の数は重さ */
+.dot-edit { display: flex; flex-wrap: wrap; align-items: center; gap: 3px; margin: 4px 0; }
+.dot-edit .dot { display: inline-flex; flex-direction: column; align-items: center; min-width: 2.6em; padding: 2px 3px; line-height: 1.1; cursor: pointer; }
+.dot-edit .dot small { font-size: 10px; color: var(--muted); }
+.dot-edit .dot .disc { width: 14px; height: 14px; margin: 2px 0; border: 2px solid var(--accent); border-radius: 50%; box-sizing: border-box; }
+.dot-edit .dot.on .disc { background: var(--accent); }
+.dot-edit .dot-val { margin-left: 8px; font-size: 13px; }
+.dot-edit .dot-val small { color: var(--muted); margin-left: 2px; }

@@ -1,5 +1,5 @@
 // バブー戦の道具の画面。計算は WASM（crates/web）に JSON の命令を送って行う（仕様 11）
-import { TRAP_NAMES, TRAP_SHORT, TRAP_ROWS, GROUPS, ACTIONS, GENE_SECTIONS, GENE_UNUSED, GENE_HELP, REASONS } from './names.js?v=61e3cd791c';
+import { TRAP_NAMES, TRAP_SHORT, TRAP_ROWS, GROUPS, ACTIONS, GENE_SECTIONS, GENE_UNUSED, GENE_HELP, REASONS } from './names.js?v=7168f1c837';
 
 const $ = (id) => document.getElementById(id);
 const enc = new TextEncoder(), dec = new TextDecoder();
@@ -50,11 +50,11 @@ function message(text, kind = 'err') {
 }
 
 async function start() {
-  const bin = await fetch('baboo_web.wasm?v=61e3cd791c').then((r) => r.arrayBuffer());
+  const bin = await fetch('baboo_web.wasm?v=7168f1c837').then((r) => r.arrayBuffer());
   wasm = (await WebAssembly.instantiate(bin, {})).instance;
   let text;
   try {
-    const r = await fetch('gamedata.json?v=61e3cd791c');
+    const r = await fetch('gamedata.json?v=7168f1c837');
     if (!r.ok) throw new Error();
     text = await r.text();
   } catch {
@@ -477,12 +477,18 @@ function drawPop() {
   t.querySelectorAll('tr[data-slot]').forEach((tr) => tr.addEventListener('click', () => { selected = Number(tr.dataset.slot); drawPop(); drawDetail(); }));
 }
 
+// ● の並び：ビット 0（左）〜7（右）。付いていれば ●（仕様 11 の 9 節）
+const dotsOf = (bits) => Array.from({ length: 8 }, (_, j) => ((bits >> j) & 1 ? '●' : '○')).join('');
+// 値の横に出す小さな ●（「● を出す」に印があるときだけ）
+let dotsPref = localStorage.getItem('baboo-dots') === '1';
+const miniDots = (bits) => (dotsPref ? `<i class="md">${Array.from({ length: 8 }, (_, j) => `<i class="${(bits >> j) & 1 ? 'on' : ''}"></i>`).join('')}</i>` : '');
+
 // 遺伝子の欄：意味の塊に分ける（仕様 11 の 9 節）
 function drawDetail() {
   const p = state.pop[selected];
   if (!p) return;
   const val = (k) => Math.floor(p.values[k]);
-  const cell = ([k, label]) => `<span title="${GENE_HELP[k] || ''}（表の名前 ${GENES[k].name.trim()}、${GENES[k].min}〜${GENES[k].max}）"><b>${label || GENES[k].name.trim()}</b>${val(k)}</span>`;
+  const cell = ([k, label]) => `<span title="${GENE_HELP[k] || ''}（表の名前 ${GENES[k].name.trim()}、${GENES[k].min}〜${GENES[k].max}）&#10;${dotsOf(p.genebits[k])}"><b>${label || GENES[k].name.trim()}</b>${val(k)}${miniDots(p.genebits[k])}</span>`;
   // 罠の前の行動
   let act = `<table class="act-table"><tr><th>因子群</th>${ACTIONS.map((a) => `<th class="a-${a}">${ACT_WORDS[a]}</th>`).join('')}</tr>`;
   for (const [gi, [, full, m]] of GROUPS.entries()) {
@@ -492,16 +498,22 @@ function drawDetail() {
       const e = m.find(([, b]) => b === a);
       if (!e) { act += '<td class="none">―</td>'; continue; }
       const cls = pick.includes(a) ? (pick.length > 1 ? 'tie' : 'pick') : '';
-      act += `<td class="${cls}" title="${pick.includes(a) ? (pick.length > 1 ? '同じ値。乱数で決まる' : 'これを選ぶ') : ''}（表の名前 ${GENES[e[0]].name}）">${val(e[0])}</td>`;
+      act += `<td class="${cls}" title="${pick.includes(a) ? (pick.length > 1 ? '同じ値。乱数で決まる' : 'これを選ぶ') : ''}（表の名前 ${GENES[e[0]].name}）&#10;${dotsOf(p.genebits[e[0]])}">${val(e[0])}${miniDots(p.genebits[e[0]])}</td>`;
     }
     act += '</tr>';
   }
   act += '</table>';
-  let html = `<h2>ランク ${selected + 1}（番号 ${no(p.id)}）の遺伝子</h2>`;
+  let html = `<h2>ランク ${selected + 1}（番号 ${no(p.id)}）の遺伝子<label class="dots-toggle" title="値の横に ● の並びを出す。● は左から 1〜8 個目で、付いている ● の重さを下限に足したものが値"><input type="checkbox" id="opt-dots"${dotsPref ? ' checked' : ''}> ● を出す</label></h2>`;
   html += `<h3>罠の前の行動（色の欄を選ぶ。名前に乗せると説明）</h3>${act}`;
   for (const [title, list] of GENE_SECTIONS) html += `<h3>${title}</h3><div class="genes">${list.map(cell).join('')}</div>`;
   html += `<details class="unused"><summary>効かない遺伝子（${GENE_UNUSED.length} 本）</summary><div class="genes">${GENE_UNUSED.map((k) => cell([k])).join('')}</div></details>`;
   $('detail').innerHTML = html;
+  $('detail').classList.toggle('with-dots', dotsPref);
+  $('opt-dots').addEventListener('change', (ev) => {
+    dotsPref = ev.target.checked;
+    localStorage.setItem('baboo-dots', dotsPref ? '1' : '0');
+    drawDetail();
+  });
 }
 
 // ---------------------------------------------------------------- 切り替え（タブ）
@@ -710,36 +722,54 @@ function stopReplay() {
 // 書き換える遺伝子の選び（席ごと）。描き直しても残す
 const parentPick = {};
 
-// 次の親：子を作るときの 1 世代目の親（席 0・1）を朝に書き換える
+// 次の親：子を作るときの 1 世代目の親（席 0・1）を朝に書き換える。
+// 遺伝子を選ぶと ● 8 個が出る。クリックで付け外しし、書き換えるで群れに入れる（仕様 11 の 9 節）
 function showParents() {
   const box = $('parents');
   const opts = GENES.map((g) => `<option value="${g.k}">${g.k} ${g.name}</option>`).join('');
   const row = (slot) => `<div>ランク ${slot + 1}（番号 ${no(state.pop[slot].id)}、成績 ${state.pop[slot].fitness}）
-    <select class="pg" data-slot="${slot}">${opts}</select> <select class="pv" data-slot="${slot}"></select>
+    <select class="pg" data-slot="${slot}">${opts}</select>
+    <div class="dot-edit" data-slot="${slot}"></div>
     <button class="pa" data-slot="${slot}">書き換える</button></div>`;
   box.innerHTML = `<div class="parents-box"><h2>次の親</h2>
     <div>次に来た日に子を作るときの 1 世代目の親は、ランク 1・2（前に来た日に並べた 1 位・2 位）。2 世代目からは、子を入れて並べ替えたあとの上位 2 体が親になる</div>
     <div>ランク 1・2 は今日の本番で先に来る個体でもある。書き換えると、本番・成績付け・子のすべてにその中身で出る</div>
+    <div>● をクリックで付け外しする。● の下の数は重さで、付いている ● の重さを下限に足したものが値になる</div>
     ${row(state.parents[0])}${row(state.parents[1])}</div>`;
   box.querySelectorAll('.pg').forEach((s) => { if (parentPick[s.dataset.slot] !== undefined) s.value = parentPick[s.dataset.slot]; });
+  const edit = {};   // 席ごとの { k, bits, values }
+  const draw = (slot) => {
+    const e = edit[slot];
+    const w = (j) => state.gene_weights[e.k * 8 + j];
+    const cur = state.pop.find((q) => q.slot === slot).genebits[e.k];
+    const dots = Array.from({ length: 8 }, (_, j) => {
+      const on = (e.bits >> j) & 1;
+      return `<button class="dot${on ? ' on' : ''}" data-j="${j}" title="${on ? '外す' : '付ける'}"><span class="disc"></span><small>${w(j).toFixed(1)}</small></button>`;
+    }).join('');
+    const v = e.values[e.bits];
+    const changed = e.bits !== cur ? `（今は ${dotsOf(cur)} ${Math.floor(e.values[cur])}）` : '';
+    box.querySelector(`.dot-edit[data-slot="${slot}"]`).innerHTML = `${dots}<span class="dot-val">値 ${Math.floor(v)}<small>（${v.toFixed(2)}）</small>${changed}</span>`;
+  };
   const fill = (slot) => {
     const k = Number(box.querySelector(`.pg[data-slot="${slot}"]`).value);
-    const cur = state.pop[slot].values[k];
-    const ch = call('gene_choices', { k });
-    ch.sort((a, b) => a[1] - b[1]);
-    const sel = box.querySelector(`.pv[data-slot="${slot}"]`);
-    let near = ch[0];
-    for (const c of ch) if (Math.abs(c[1] - cur) < Math.abs(near[1] - cur)) near = c;
-    sel.innerHTML = ch.map(([bits, v]) => `<option value="${bits}" ${bits === near[0] ? 'selected' : ''}>${v.toFixed(2)}</option>`).join('');
+    const values = call('gene_choices', { k }).map(([, v]) => v);   // ビットの組 0〜255 の順
+    edit[slot] = { k, bits: state.pop.find((q) => q.slot === slot).genebits[k], values };
+    draw(slot);
   };
   box.querySelectorAll('.pg').forEach((s) => { s.addEventListener('change', () => { parentPick[s.dataset.slot] = s.value; fill(Number(s.dataset.slot)); }); fill(Number(s.dataset.slot)); });
+  box.querySelectorAll('.dot-edit').forEach((d) => d.addEventListener('click', (ev) => {
+    const b = ev.target.closest('.dot');
+    if (!b) return;
+    const slot = Number(d.dataset.slot);
+    edit[slot].bits ^= 1 << Number(b.dataset.j);
+    draw(slot);
+  }));
   box.querySelectorAll('.pa').forEach((b) => b.addEventListener('click', () => {
     const slot = Number(b.dataset.slot);
-    const k = Number(box.querySelector(`.pg[data-slot="${slot}"]`).value);
-    const bits = Number(box.querySelector(`.pv[data-slot="${slot}"]`).value);
+    const { k, bits } = edit[slot];
     call('set_gene_bits', { slot, k, bits });
     refresh();
-    message(`ランク ${slot + 1} の ${GENES[k].name} を書き換えた`, 'info');
+    message(`ランク ${slot + 1} の ${GENES[k].name} を ${dotsOf(bits)} に書き換えた`, 'info');
   }));
 }
 
@@ -1159,7 +1189,7 @@ function startTrials() {
   const seeds = Array.from({ length: n }, (_, i) => job.base + i + 1);
   for (let k = 0; k < w; k++) {
     const part = seeds.filter((_, i) => i % w === k);
-    const wk = new Worker('worker.js?v=61e3cd791c');
+    const wk = new Worker('worker.js?v=7168f1c837');
     wk.onmessage = (ev) => {
       if (trialJob !== job) return;
       const m = ev.data;
