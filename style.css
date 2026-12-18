@@ -194,7 +194,7 @@ th { background: #f6f8fa; color: var(--muted); font-weight: 600; position: stick
 #pop-table tr[data-slot]:hover td { background: #f3f7fb; }
 tr.sel td { background: #fff1c7 !important; }
 tr.parent td:first-child { background: #dcecfb; }
-/* 行動ごとの色（集団の表と遺伝子の欄で同じ） */
+/* 行動ごとの色（集団の表と属性の欄で同じ） */
 .a-直進 { color: #c0392b; }
 .a-跳越 { color: #b9770e; }
 .a-迂回 { color: #2471a3; }
@@ -204,9 +204,15 @@ tr.parent td:first-child { background: #dcecfb; }
 .ate { color: var(--bad); font-weight: 700; }
 .list-item { cursor: pointer; padding: 5px 8px; border-radius: 6px; }
 .list-item:hover { background: #f0f4f8; }
+/* 成績の内訳の棒 */
+.fitbar { position: relative; height: 9px; margin: 3px 0 1px; background: #eef1f4; border-radius: 2px; }
+.fitseg { position: absolute; top: 0; bottom: 0; }
+.fitzero { position: absolute; top: -2px; bottom: -2px; width: 1px; background: #333; z-index: 1; }
+.fitlegend { display: flex; flex-wrap: wrap; gap: 2px 10px; font-size: 12px; margin: 4px 0; }
+.fitlegend i { display: inline-block; width: 10px; height: 10px; margin-right: 3px; vertical-align: -1px; }
 .list-item.all { color: var(--accent-dark); font-weight: 600; }
 
-/* 遺伝子の欄 */
+/* 属性の欄 */
 .gene-block { margin-top: 4px; }
 .act-table { width: auto; }
 .act-table th:first-child, .act-table td:first-child { text-align: left; }

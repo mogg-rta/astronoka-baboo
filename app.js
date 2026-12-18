@@ -1,5 +1,5 @@
 // バブー戦の道具の画面。計算は WASM（crates/web）に JSON の命令を送って行う（仕様 11）
-import { TRAP_NAMES, TRAP_SHORT, TRAP_ROWS, GROUPS, ACTIONS, GENE_SECTIONS, GENE_UNUSED, GENE_HELP, REASONS } from './names.js?v=077644be2a';
+import { TRAP_NAMES, TRAP_SHORT, TRAP_ROWS, GROUPS, ACTIONS, GENE_SECTIONS, GENE_UNUSED, GENE_HELP, REASONS } from './names.js?v=5e47d3095a';
 
 const $ = (id) => document.getElementById(id);
 const enc = new TextEncoder(), dec = new TextDecoder();
@@ -50,11 +50,11 @@ function message(text, kind = 'err') {
 }
 
 async function start() {
-  const bin = await fetch('baboo_web.wasm?v=077644be2a').then((r) => r.arrayBuffer());
+  const bin = await fetch('baboo_web.wasm?v=5e47d3095a').then((r) => r.arrayBuffer());
   wasm = (await WebAssembly.instantiate(bin, {})).instance;
   let text;
   try {
-    const r = await fetch('gamedata.json?v=077644be2a');
+    const r = await fetch('gamedata.json?v=5e47d3095a');
     if (!r.ok) throw new Error();
     text = await r.text();
   } catch {
@@ -114,7 +114,7 @@ function refresh() {
 
 // ---------------------------------------------------------------- ふだんの表示と詳しい表示
 
-// 狭い画面（仕様 16）。詳しく出す（遺伝子の書き換え）は出さず、外したものとして扱う。印の保存はそのまま
+// 狭い画面（仕様 16）。詳しく出す（属性の書き換え）は出さず、外したものとして扱う。印の保存はそのまま
 const narrow = window.matchMedia('(max-width: 760px)');
 // 指で触る機器（案内の文を替える）
 const touchy = window.matchMedia('(hover: none)');
@@ -129,7 +129,7 @@ function applyDetail() {
 
 // 行動の言い方。ふだんの表示は言葉で出す
 const ACT_WORDS = { 直進: 'まっすぐ', 跳越: '跳び越す', 迂回: 'まわり道', 破壊: '壊す', 押し: '押す' };
-// 因子群の呼び名（GROUPS と同じ並び）
+// 属性群の呼び名（GROUPS と同じ並び）
 const GROUP_WORDS = ['落とし穴', 'ジャンプ台', 'ぐるぐる台', '捕まえる罠', '怪光線', 'パンチング', 'ビリビリ', 'その他'];
 
 // 1 匹の終わり方を言葉で
@@ -483,14 +483,14 @@ const dotsOf = (bits) => Array.from({ length: 8 }, (_, j) => ((bits >> j) & 1 ? 
 let dotsPref = localStorage.getItem('baboo-dots') === '1';
 const miniDots = (bits) => (dotsPref ? `<i class="md">${Array.from({ length: 8 }, (_, j) => `<i class="${(bits >> j) & 1 ? 'on' : ''}"></i>`).join('')}</i>` : '');
 
-// 遺伝子の欄：意味の塊に分ける（仕様 11 の 9 節）
+// 属性の欄：意味の塊に分ける（仕様 11 の 9 節）
 function drawDetail() {
   const p = state.pop[selected];
   if (!p) return;
   const val = (k) => Math.floor(p.values[k]);
   const cell = ([k, label]) => `<span title="${GENE_HELP[k] || ''}（表の名前 ${GENES[k].name.trim()}、${GENES[k].min}〜${GENES[k].max}）&#10;${dotsOf(p.genebits[k])}"><b>${label || GENES[k].name.trim()}</b>${val(k)}${miniDots(p.genebits[k])}</span>`;
   // 罠の前の行動
-  let act = `<table class="act-table"><tr><th>因子群</th>${ACTIONS.map((a) => `<th class="a-${a}">${ACT_WORDS[a]}</th>`).join('')}</tr>`;
+  let act = `<table class="act-table"><tr><th>属性群</th>${ACTIONS.map((a) => `<th class="a-${a}">${ACT_WORDS[a]}</th>`).join('')}</tr>`;
   for (const [gi, [, full, m]] of GROUPS.entries()) {
     const pick = actionPick(p.values, m);
     act += `<tr><td title="${full}">${GROUP_WORDS[gi]}</td>`;
@@ -503,10 +503,10 @@ function drawDetail() {
     act += '</tr>';
   }
   act += '</table>';
-  let html = `<h2>ランク ${selected + 1}（番号 ${no(p.id)}）の遺伝子<label class="dots-toggle" title="値の横に ● の並びを出す。● は左から 1〜8 個目で、付いている ● の重さを下限に足したものが値"><input type="checkbox" id="opt-dots"${dotsPref ? ' checked' : ''}> ● を出す</label></h2>`;
+  let html = `<h2>ランク ${selected + 1}（番号 ${no(p.id)}）の属性<label class="dots-toggle" title="値の横に ● の並びを出す。● は左から 1〜8 個目で、付いている ● の重さを下限に足したものが値"><input type="checkbox" id="opt-dots"${dotsPref ? ' checked' : ''}> ● を出す</label></h2>`;
   html += `<h3>罠の前の行動（色の欄を選ぶ。名前に乗せると説明）</h3>${act}`;
   for (const [title, list] of GENE_SECTIONS) html += `<h3>${title}</h3><div class="genes">${list.map(cell).join('')}</div>`;
-  html += `<details class="unused"><summary>効かない遺伝子（${GENE_UNUSED.length} 本）</summary><div class="genes">${GENE_UNUSED.map((k) => cell([k])).join('')}</div></details>`;
+  html += `<details class="unused"><summary>効かない属性（${GENE_UNUSED.length} 個）</summary><div class="genes">${GENE_UNUSED.map((k) => cell([k])).join('')}</div></details>`;
   $('detail').innerHTML = html;
   $('detail').classList.toggle('with-dots', dotsPref);
   $('opt-dots').addEventListener('change', (ev) => {
@@ -546,7 +546,7 @@ function pathsOf(s, bat) {
   return { visits, others };
 }
 
-// 盤の印：罠・影・毎朝置き直す・群れの遺伝子。替わると今晩の結果も替わりうる
+// 盤の印：罠・影・毎朝置き直す・群れの属性。替わると今晩の結果も替わりうる
 function boardSig(s) {
   return JSON.stringify([s.year, s.day, s.board, s.shadows, s.auto_replace, s.pop.map((p) => p.values)]);
 }
@@ -633,6 +633,49 @@ function setNight(s, bat = null, preview = false) {
   renderNight();
 }
 
+// 成績の内訳（仕様 07 の 16 節の式）。優Ａは勝負の結果に入っていないので、成績から残りを引いて出す。
+// damage は成績に入る項（罠の効き目の符号を反対にしたもの）。表に出すときは効き目（引く値）にする
+const FIT_PARTS = [
+  ['reach', '畑の点', '#c0392b'], ['drawn', '罠に近寄った', '#e67e22'], ['meet', 'かかった罠', '#d4ac0d'],
+  ['motivation', 'やる気', '#27ae60'], ['like', '好み', '#16a085'], ['stay', '滞在', '#2e86c1'],
+  ['yuA', '優Ａ', '#8e44ad'], ['damage', '罠の効き目', '#7f8c8d'],
+];
+function fitParts(f) {
+  const p = {
+    reach: f.reach, drawn: Math.trunc(f.drawn / 2), meet: f.meet, motivation: Math.trunc(f.motivation / 2),
+    like: f.like, stay: Math.trunc(f.stay * 3 / 10), damage: f.damage,
+  };
+  p.yuA = f.fitness - Object.values(p).reduce((a, b) => a + b, 0);
+  return p;
+}
+// 並べる行すべての、マイナスの和の最大とプラスの和の最大（棒の目盛りを行どうしでそろえる）
+function fitScale(fits) {
+  let neg = 1, pos = 1;
+  for (const f of fits) {
+    const p = fitParts(f);
+    neg = Math.max(neg, -Object.values(p).filter((v) => v < 0).reduce((a, b) => a + b, 0));
+    pos = Math.max(pos, Object.values(p).filter((v) => v > 0).reduce((a, b) => a + b, 0));
+  }
+  return { neg, pos };
+}
+const shown = (k, v, name) => (k === 'damage' ? `${name} ${-v}（引く）` : `${name} ${v}`);
+// 1 行の積み上げの棒。0 の線から、プラスは右へ、マイナスは左へ積む。指を当てると数が出る
+function fitBar(f, sc) {
+  const p = fitParts(f), W = sc.neg + sc.pos;
+  let right = sc.neg, left = sc.neg, segs = '';
+  for (const [k, name, color] of FIT_PARTS) {
+    const v = p[k];
+    if (!v) continue;
+    const w = Math.abs(v) / W * 100;
+    const x = v > 0 ? right / W * 100 : (left -= -v) / W * 100;
+    if (v > 0) right += v;
+    segs += `<span class="fitseg" style="left:${x}%;width:${w}%;background:${color}" title="${shown(k, v, name)}"></span>`;
+  }
+  const tip = FIT_PARTS.map(([k, name]) => shown(k, p[k], name)).join('、');
+  return `<div class="fitbar" title="${tip}"><span class="fitzero" style="left:${sc.neg / W * 100}%"></span>${segs}</div>`;
+}
+const fitLegend = () => `<div class="fitlegend">${FIT_PARTS.map(([, name, color]) => `<span><i style="background:${color}"></i>${name}</span>`).join('')}</div>`;
+
 function renderNight() {
   if (!night) { $('night').innerHTML = '<p class="empty">まだ 1 日を終えていない。盤の上の「次の日」で進める。罠を動かすと、今晩の見込みが出る</p>'; return; }
   const { s, preview } = night;
@@ -659,16 +702,22 @@ function renderNight() {
   let html = `<div class="night-head">${title}：来た ${s.count} 匹、<span class="${s.ate ? 'ate' : ''}">畑に着いた ${s.ate} 匹</span></div>${note}${all}`;
   html += `<div>来た個体：${s.picks.map(pick).join('、')}</div>`;
   if (s.removed.length) html += `<div>片付けで消えた罠：${s.removed.map((t) => `${t.no} ${TRAP_NAMES[t.no]}（${t.x},${t.y}）`).join('、')}</div>`;
+  // 成績の内訳の棒：本番・成績付け・子の全部で目盛りをそろえる
+  const fitOf = (kind, i) => { const b = night.bat.get(`${kind}:${i}`); return b && b.fit; };
+  const allFits = [...s.honban.map((h) => h.fit), ...s.trials.map((b) => fitOf('trial', b.i)), ...s.children.map((b) => fitOf('child', b.i))].filter(Boolean);
+  const sc = fitScale(allFits);
+  const bar = (f) => (f ? fitBar(f, sc) : '');
+  html += fitLegend();
   html += '<h2>本番</h2>';
   for (const h of s.honban) {
     const f = h.fit;
     const ate = f.state === 6;
-    html += `<div class="list-item" data-kind="honban" data-i="${h.i}"><span class="${ate ? 'ate' : ''}">${h.i + 1} 匹目（番号 ${no(h.id)}）：成績 ${f.fitness}${ate ? '、畑に着いた' : ''}</span>　届いた点 ${f.reach}・受けた値 ${f.damage}・${REASONS[f.reason] || ''}</div>`;
+    html += `<div class="list-item" data-kind="honban" data-i="${h.i}"><span class="${ate ? 'ate' : ''}">${h.i + 1} 匹目（番号 ${no(h.id)}）：成績 ${f.fitness}${ate ? '、畑に着いた' : ''}</span>　畑の点 ${f.reach}・罠の効き目 ${-f.damage}・${REASONS[f.reason] || ''}${bar(f)}</div>`;
   }
   html += '<h2>成績付け</h2>';
-  html += s.trials.map((b) => `<div class="list-item" data-kind="trial" data-i="${b.i}">ランク ${b.slot + 1}（番号 ${no(b.id)}）：${b.fitness}</div>`).join('');
+  html += s.trials.map((b) => `<div class="list-item" data-kind="trial" data-i="${b.i}">ランク ${b.slot + 1}（番号 ${no(b.id)}）：${b.fitness}${bar(fitOf('trial', b.i))}</div>`).join('');
   html += '<h2>子</h2>';
-  html += s.children.map((b) => `<div class="list-item" data-kind="child" data-i="${b.i}">番号 ${no(b.id)}（親 ${b.parents ? b.parents.map(no).join('・') : '?'}）：${b.fitness}</div>`).join('') || '<div>なし（親と同じ子は捨てる）</div>';
+  html += s.children.map((b) => `<div class="list-item" data-kind="child" data-i="${b.i}">番号 ${no(b.id)}（親 ${b.parents ? b.parents.map(no).join('・') : '?'}）：${b.fitness}${bar(fitOf('child', b.i))}</div>`).join('') || '<div>なし（親と同じ子は捨てる）</div>';
   $('night').innerHTML = html;
   bind();
 }
@@ -699,7 +748,7 @@ function startReplay(kind, i) {
   if (!b) { message('勝負の記録が無い'); return; }
   const f = b.fit;
   runReplay([{ frames: b.frames, color: '#d33', trail: 'rgba(200,0,0,0.4)', r: 11 }], b.layout || nightLayout(),
-    `再生中：${kind === 'honban' ? '本番' : kind === 'trial' ? '成績付け' : '子'}（番号 ${no(b.id)}）　成績 ${f.fitness}、届いた点 ${f.reach}、受けた値 ${f.damage}、${REASONS[f.reason] || ''}、${b.frames.length} コマ（盤をクリックで止める）`);
+    `再生中：${kind === 'honban' ? '本番' : kind === 'trial' ? '成績付け' : '子'}（番号 ${no(b.id)}）　成績 ${f.fitness}、畑の点 ${f.reach}、罠の効き目 ${-f.damage}、${REASONS[f.reason] || ''}、${b.frames.length} コマ（盤をクリックで止める）`);
 }
 
 // 全員を同時に再生：来なかったバブーは小さい玉、来たバブーは大きい玉。色は経路の線と同じ
@@ -719,11 +768,11 @@ function stopReplay() {
   $('replay-info').textContent = '';
 }
 
-// 書き換える遺伝子の選び（席ごと）。描き直しても残す
+// 書き換える属性の選び（席ごと）。描き直しても残す
 const parentPick = {};
 
 // 次の親：子を作るときの 1 世代目の親（席 0・1）を朝に書き換える。
-// 遺伝子を選ぶと ● 8 個が出る。クリックで付け外しし、書き換えるで群れに入れる（仕様 11 の 9 節）
+// 属性を選ぶと ● 8 個が出る。クリックで付け外しし、書き換えるで群れに入れる（仕様 11 の 9 節）
 function showParents() {
   const box = $('parents');
   const opts = GENES.map((g) => `<option value="${g.k}">${g.k} ${g.name}</option>`).join('');
@@ -1192,7 +1241,7 @@ function startTrials() {
   const seeds = Array.from({ length: n }, (_, i) => job.base + i + 1);
   for (let k = 0; k < w; k++) {
     const part = seeds.filter((_, i) => i % w === k);
-    const wk = new Worker('worker.js?v=077644be2a');
+    const wk = new Worker('worker.js?v=5e47d3095a');
     wk.onmessage = (ev) => {
       if (trialJob !== job) return;
       const m = ev.data;
