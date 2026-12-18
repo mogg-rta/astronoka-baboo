@@ -1,5 +1,5 @@
 // バブー戦の道具の画面。計算は WASM（crates/web）に JSON の命令を送って行う（仕様 11）
-import { TRAP_NAMES, TRAP_SHORT, TRAP_ROWS, GROUPS, ACTIONS, GENE_SECTIONS, GENE_UNUSED, GENE_HELP, REASONS } from './names.js?v=5e47d3095a';
+import { TRAP_NAMES, TRAP_SHORT, TRAP_ROWS, GROUPS, ACTIONS, GENE_SECTIONS, GENE_UNUSED, GENE_HELP, REASONS } from './names.js?v=781a8cfbfc';
 
 const $ = (id) => document.getElementById(id);
 const enc = new TextEncoder(), dec = new TextDecoder();
@@ -50,11 +50,11 @@ function message(text, kind = 'err') {
 }
 
 async function start() {
-  const bin = await fetch('baboo_web.wasm?v=5e47d3095a').then((r) => r.arrayBuffer());
+  const bin = await fetch('baboo_web.wasm?v=781a8cfbfc').then((r) => r.arrayBuffer());
   wasm = (await WebAssembly.instantiate(bin, {})).instance;
   let text;
   try {
-    const r = await fetch('gamedata.json?v=5e47d3095a');
+    const r = await fetch('gamedata.json?v=781a8cfbfc');
     if (!r.ok) throw new Error();
     text = await r.text();
   } catch {
@@ -433,18 +433,11 @@ function drawBoard() {
     for (const t of replay.tracks) {
       const f = t.frames[Math.min(replay.i, t.frames.length - 1)];
       if (!f) continue;
-      const [x, y, z, , st] = f;
+      const [x, y, z] = f;
       g.fillStyle = t.color;
       g.beginPath();
       g.arc(x * CELL + CELL / 2, y * CELL + CELL / 2 - Math.min(z, 60) / 4, t.r, 0, 7);
       g.fill();
-      // 玉の中の数は勝負の中の状態。全員の再生ではバブーの番号と見まちがえるので、1 匹の再生のときだけ出す
-      if (replay.tracks.length === 1) {
-        g.fillStyle = '#fff';
-        g.font = '10px sans-serif';
-        g.textAlign = 'center';
-        g.fillText(`${st}`, x * CELL + CELL / 2, y * CELL + CELL / 2 + 4);
-      }
     }
     g.restore();
   }
@@ -1241,7 +1234,7 @@ function startTrials() {
   const seeds = Array.from({ length: n }, (_, i) => job.base + i + 1);
   for (let k = 0; k < w; k++) {
     const part = seeds.filter((_, i) => i % w === k);
-    const wk = new Worker('worker.js?v=5e47d3095a');
+    const wk = new Worker('worker.js?v=781a8cfbfc');
     wk.onmessage = (ev) => {
       if (trialJob !== job) return;
       const m = ev.data;
