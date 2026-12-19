@@ -1,5 +1,5 @@
 // バブー戦の道具の画面。計算は WASM（crates/web）に JSON の命令を送って行う（仕様 11）
-import { TRAP_NAMES, TRAP_SHORT, TRAP_ROWS, GROUPS, ACTIONS, GENE_SECTIONS, GENE_UNUSED, GENE_HELP, REASONS } from './names.js?v=781a8cfbfc';
+import { TRAP_NAMES, TRAP_SHORT, TRAP_ROWS, GROUPS, ACTIONS, GENE_SECTIONS, GENE_UNUSED, GENE_HELP, REASONS } from './names.js?v=5e2d882d4e';
 
 const $ = (id) => document.getElementById(id);
 const enc = new TextEncoder(), dec = new TextDecoder();
@@ -50,11 +50,11 @@ function message(text, kind = 'err') {
 }
 
 async function start() {
-  const bin = await fetch('baboo_web.wasm?v=781a8cfbfc').then((r) => r.arrayBuffer());
+  const bin = await fetch('baboo_web.wasm?v=5e2d882d4e').then((r) => r.arrayBuffer());
   wasm = (await WebAssembly.instantiate(bin, {})).instance;
   let text;
   try {
-    const r = await fetch('gamedata.json?v=781a8cfbfc');
+    const r = await fetch('gamedata.json?v=5e2d882d4e');
     if (!r.ok) throw new Error();
     text = await r.text();
   } catch {
@@ -1234,7 +1234,7 @@ function startTrials() {
   const seeds = Array.from({ length: n }, (_, i) => job.base + i + 1);
   for (let k = 0; k < w; k++) {
     const part = seeds.filter((_, i) => i % w === k);
-    const wk = new Worker('worker.js?v=781a8cfbfc');
+    const wk = new Worker('worker.js?v=5e2d882d4e');
     wk.onmessage = (ev) => {
       if (trialJob !== job) return;
       const m = ev.data;
@@ -1297,18 +1297,18 @@ function drawTrials() {
     html += `<div>突破された ${broken.length} 回（${pct(broken.length, n)}）。いちばん早い ${dateOfAbs(broken[0])}、真ん中 ${dateOfAbs(med)}、平均 ${mean.toFixed(1)} 日目</div>`;
   }
   html += `<div>最後まで無傷 <span class="${safe ? 'res-good' : ''}">${safe} 回（${pct(safe, n)}）</span></div>`;
-  // 月の初めごとの無傷の率
+  // 月の初めごとの突破率（その朝までに一度でも突破された回の割合）
   const marks = [];
   for (let a = Math.ceil(a0 / 28) * 28; a <= a1; a += 28) if (a > a0) marks.push(a);
   if (marks.length) {
     html += '<table class="trial-table"><tr><th>日付の朝</th>' + marks.map((a) => `<th>${dateOfAbs(a)}</th>`).join('') + '</tr>';
-    html += '<tr><td>無傷の率</td>' + marks.map((a) => `<td>${pct(firsts.filter((x) => x === null || x >= a).length, n)}</td>`).join('') + '</tr></table>';
+    html += '<tr><td>突破率</td>' + marks.map((a) => `<td>${pct(firsts.filter((x) => x !== null && x < a).length, n)}</td>`).join('') + '</tr></table>';
   }
 
-  // 2. 無傷の率の図
-  html += '<h3>2. 無傷の率</h3><canvas id="trial-chart" width="760" height="220"></canvas>';
+  // 2. 突破率の図
+  html += '<h3>2. 突破率</h3><canvas id="trial-chart" width="760" height="220"></canvas>';
   const bands = emptyBands(job, a0, a1);
-  html += `<div class="trial-note">その日の朝までに一度も突破されていない回の割合${job.schedule && job.schedule.length ? '。橙の点線は、予定表で型を替えた朝' : ''}${bands.length ? '。灰色の帯は罠なしの区切りで、その間の晩は突破に数えない' : ''}</div>`;
+  html += `<div class="trial-note">その日の朝までに一度でも突破された回の割合${job.schedule && job.schedule.length ? '。橙の点線は、予定表で型を替えた朝' : ''}${bands.length ? '。灰色の帯は罠なしの区切りで、その間の晩は突破に数えない' : ''}</div>`;
 
   // 3. 突破のされ方
   const byTrap = {};
@@ -1384,12 +1384,12 @@ function drawTrialChart(job, firsts, a0, a1) {
     g.fillText(q.name, X(q.abs) + 3, T + 12 + (i % 3) * 13);
   });
   g.restore();
-  // 無傷の率：その日の朝までに突破されていない回
-  g.strokeStyle = '#1f8a4c'; g.lineWidth = 2;
+  // 突破率：その日の朝までに一度でも突破された回
+  g.strokeStyle = '#c0392b'; g.lineWidth = 2;
   g.beginPath();
   const n = job.runs.length;
   for (let a = a0; a <= a1; a++) {
-    const v = firsts.filter((x) => x === null || x >= a).length / n;
+    const v = firsts.filter((x) => x !== null && x < a).length / n;
     if (a === a0) g.moveTo(X(a), Y(v)); else g.lineTo(X(a), Y(v));
   }
   g.stroke();
