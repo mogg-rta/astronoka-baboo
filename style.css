@@ -277,6 +277,7 @@ details.unused { margin-top: 10px; font-size: 12px; color: var(--muted); }
 .sched-row input[type=number] { width: 3.6em; }
 .sched-row select { min-width: 0; max-width: 14em; flex: 1; }
 .schedule.off .sched-rows { opacity: 0.5; }
+.file-btns { margin-left: auto; display: flex; gap: 4px; }
 
 /* 狭い画面（仕様 16）：縦 1 列に並べ、ページ全体をスクロールする */
 @media (max-width: 760px) {

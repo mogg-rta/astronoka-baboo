@@ -1,5 +1,5 @@
 // バブー戦の道具の画面。計算は WASM（crates/web）に JSON の命令を送って行う（仕様 11）
-import { TRAP_NAMES, TRAP_SHORT, TRAP_ROWS, GROUPS, ACTIONS, GENE_SECTIONS, GENE_UNUSED, GENE_HELP, REASONS } from './names.js?v=5e2d882d4e';
+import { TRAP_NAMES, TRAP_SHORT, TRAP_ROWS, GROUPS, ACTIONS, GENE_SECTIONS, GENE_UNUSED, GENE_HELP, REASONS } from './names.js?v=18eef3939a';
 
 const $ = (id) => document.getElementById(id);
 const enc = new TextEncoder(), dec = new TextDecoder();
@@ -50,11 +50,11 @@ function message(text, kind = 'err') {
 }
 
 async function start() {
-  const bin = await fetch('baboo_web.wasm?v=5e2d882d4e').then((r) => r.arrayBuffer());
+  const bin = await fetch('baboo_web.wasm?v=18eef3939a').then((r) => r.arrayBuffer());
   wasm = (await WebAssembly.instantiate(bin, {})).instance;
   let text;
   try {
-    const r = await fetch('gamedata.json?v=5e2d882d4e');
+    const r = await fetch('gamedata.json?v=18eef3939a');
     if (!r.ok) throw new Error();
     text = await r.text();
   } catch {
@@ -1070,6 +1070,69 @@ $('btn-sched-add').addEventListener('click', guard(() => {
   putSchedule(sc);
 }));
 
+// ファイルへの書き出し・読み込み（仕様 17 の 7 節）：自分の型と予定表を 1 つの JSON にする。
+// 形：{ app: 'astronoka-baboo', v: 1, templates: [型…], schedule: { on, rows } }
+const FILE_APP = 'astronoka-baboo', FILE_VERSION = 1;
+$('btn-export').addEventListener('click', guard(() => {
+  const s = call('state').schedule;
+  const data = { app: FILE_APP, v: FILE_VERSION, templates: myTemplates().filter(validTemplate), schedule: { on: s.on, rows: s.rows } };
+  const blob = new Blob([JSON.stringify(data, null, 1)], { type: 'application/json' });
+  const a = document.createElement('a');
+  const d = new Date(), p = (n) => String(n).padStart(2, '0');
+  a.href = URL.createObjectURL(blob);
+  a.download = `baboo_${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}.json`;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  message(`型 ${data.templates.length} 個と予定表 ${s.rows.length} 行を書き出した`, 'info');
+}));
+$('btn-import').addEventListener('click', () => { $('import-file').value = ''; $('import-file').click(); });
+$('import-file').addEventListener('change', async () => {
+  const f = $('import-file').files[0];
+  if (!f) return;
+  let d;
+  try { d = JSON.parse(await f.text()); } catch { d = null; }
+  guard(() => importData(d))();
+});
+function importData(d) {
+  if (!d || d.app !== FILE_APP || typeof d.v !== 'number') { message('このツールで書き出したファイルではない'); return; }
+  if (d.v > FILE_VERSION) { message('新しい版のツールで書き出したファイルなので読めない'); return; }
+  const notes = [];
+  let skipped = 0;
+  // 型：名前ごとに足す。同じ名前で中身の違う型は、まとめて上書きしてよいか聞く。組み込みと同じ名前は飛ばす
+  if (Array.isArray(d.templates) && d.templates.length) {
+    const list = myTemplates();
+    if (tplBroken) { notes.push('保存した型を読めないので、型は読み込まない'); }
+    else {
+      const key = (t) => JSON.stringify(t.traps.map((q) => [q.no, q.x, q.y, q.dir]));
+      const incoming = d.templates.filter((t) => validTemplate(t) && !BUILTIN_TEMPLATES.some((b) => b.name === t.name));
+      skipped += d.templates.length - incoming.length;
+      const clash = incoming.filter((t) => list.some((u) => u && u.name === t.name && key(u) !== key(t)));
+      const over = clash.length ? confirm(`同じ名前で中身の違う型が ${clash.length} 個ある（${clash.map((t) => t.name).join('、')}）。上書きしますか`) : false;
+      let added = 0, replaced = 0;
+      for (const t of incoming) {
+        const c = { name: t.name, traps: t.traps.map(({ no, x, y, dir }) => ({ no, x, y, dir })) };
+        const at = list.findIndex((u) => u && u.name === t.name);
+        if (at < 0) { list.push(c); added++; } else if (key(list[at]) !== key(c) && over) { list[at] = c; replaced++; }
+      }
+      setMyTemplates(list);
+      drawTemplates();
+      notes.push(added || replaced ? `型を ${added} 個足した${replaced ? `（${replaced} 個は上書き）` : ''}` : '型は全部もうある');
+    }
+  }
+  // 予定表：丸ごと替える。今の予定表に行があれば、替えてよいか聞く
+  if (d.schedule && Array.isArray(d.schedule.rows)) {
+    const rows = d.schedule.rows.filter(validRow).map(({ year, day, name, traps }) => ({ year, day, name: String(name || '?'), traps: traps.map(({ no, x, y, dir }) => ({ no, x, y, dir })) }));
+    skipped += d.schedule.rows.length - rows.length;
+    if (schedBroken) notes.push('保存した予定表を読めないので、予定表は読み込まない');
+    else if (state.schedule.rows.length && !confirm(`今の予定表（${state.schedule.rows.length} 行）を、ファイルの予定表（${rows.length} 行）に替えますか`)) notes.push('予定表はそのまま');
+    else { putSchedule({ on: !!d.schedule.on, rows }); notes.push(`予定表を ${rows.length} 行にした`); }
+  }
+  if (skipped) notes.push(`読めない型・行 ${skipped} 個は飛ばした`);
+  message(notes.length ? `読み込んだ：${notes.join('。')}` : 'ファイルに型も予定表も無い', notes.length ? 'info' : 'warn');
+}
+
 $('opt-replace').addEventListener('change', guard(() => call('set_auto_replace', { on: $('opt-replace').checked })));
 
 // 盤の操作
@@ -1234,7 +1297,7 @@ function startTrials() {
   const seeds = Array.from({ length: n }, (_, i) => job.base + i + 1);
   for (let k = 0; k < w; k++) {
     const part = seeds.filter((_, i) => i % w === k);
-    const wk = new Worker('worker.js?v=5e2d882d4e');
+    const wk = new Worker('worker.js?v=18eef3939a');
     wk.onmessage = (ev) => {
       if (trialJob !== job) return;
       const m = ev.data;

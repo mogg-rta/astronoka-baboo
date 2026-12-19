@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <title>Astronoka Baboo Simulator</title>
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<link rel="stylesheet" href="style.css?v=5e2d882d4e">
+<link rel="stylesheet" href="style.css?v=18eef3939a">
 </head>
 <body>
 <header class="app-header">
@@ -47,6 +47,11 @@
         <label title="印を付けると、行の日付の朝に、盤の罠を全部その行の型に替える。次の日と、突破率を計算するの両方に効く"><input type="checkbox" id="opt-schedule"> 予定表を使う</label>
         <button id="btn-sched-add" title="罠の欄の「型」で選んでいる型の行を足す。日付は明日か、最後の行の次の日。あとで欄で直す">行を足す</button>
         <span class="sched-note">その日の朝に、盤の罠を全部その型に替える</span>
+        <span class="file-btns">
+          <button id="btn-export" title="自分の型と予定表を、JSON のファイルに書き出す">書き出す</button>
+          <button id="btn-import" title="書き出した JSON のファイルから、型と予定表を読み込む">読み込む</button>
+          <input type="file" id="import-file" accept=".json,application/json" hidden>
+        </span>
       </div>
       <div id="sched-rows" class="sched-rows"></div>
     </div>
@@ -115,6 +120,6 @@
     </div>
   </section>
 </main>
-<script type="module" src="app.js?v=5e2d882d4e"></script>
+<script type="module" src="app.js?v=18eef3939a"></script>
 </body>
 </html>
