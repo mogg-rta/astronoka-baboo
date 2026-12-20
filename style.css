@@ -156,9 +156,9 @@ canvas {
 .replay-info:empty { display: none; }
 .replay-info { font-size: 13px; margin-top: 8px; background: var(--card); border-radius: 8px; padding: 6px 10px; box-shadow: var(--shadow); }
 .paths-legend { color: var(--muted); font-size: 12px; margin-top: 6px; line-height: 1.6; }
-/* 来た日の結果（盤の下）。詳しく出すで長くなるときは、この欄の中でスクロールする */
+/* 来た日の結果（盤の下）。欄の中ではスクロールせず、中身の分だけ下に伸びる */
 .night-box { margin-top: 10px; }
-#night { max-height: 260px; overflow-y: auto; font-size: 13px; }
+#night { font-size: 13px; }
 
 /* 突破率の列。詳しく出すのときだけ、突破率・集団・次の親を切り替える */
 .tabs {

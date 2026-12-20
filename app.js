@@ -1,5 +1,5 @@
 // バブー戦の道具の画面。計算は WASM（crates/web）に JSON の命令を送って行う（仕様 11）
-import { TRAP_NAMES, TRAP_SHORT, TRAP_ROWS, GROUPS, ACTIONS, GENE_SECTIONS, GENE_UNUSED, GENE_HELP, REASONS } from './names.js?v=a7003f0d6a';
+import { TRAP_NAMES, TRAP_SHORT, TRAP_ROWS, GROUPS, ACTIONS, GENE_SECTIONS, GENE_UNUSED, GENE_HELP, REASONS } from './names.js?v=f53af4f50d';
 
 const $ = (id) => document.getElementById(id);
 const enc = new TextEncoder(), dec = new TextDecoder();
@@ -15,6 +15,7 @@ let hover = null;          // カーソルのあるマス [x, y]
 let curNo = 1, curDir = 2;  // 選んでいる罠と向き
 let paths = null;          // 来た晩の経路 { visits: [{ frames, fit }], others: [{ frames, fit, slot }] }
 let night = null;          // 来た日の結果の欄 { s, bat: Map(`種類:番号` → 勝負), preview }。preview は今晩の見込み
+let lastSwitch = null;     // 進めた間に予定表で替えた最後の型（state.switched の形）
 let boardKey = null;       // 朝の盤の印。替わったら今晩の見込みを出し直す（null は今の盤を元にする）
 // 向きの前のマスへのずれ（仕様 07 の 4 節）：0 上、1 右、2 下、3 左
 const FRONT = [[0, -1], [1, 0], [0, 1], [-1, 0]];
@@ -50,11 +51,11 @@ function message(text, kind = 'err') {
 }
 
 async function start() {
-  const bin = await fetch('baboo_web.wasm?v=a7003f0d6a').then((r) => r.arrayBuffer());
+  const bin = await fetch('baboo_web.wasm?v=f53af4f50d').then((r) => r.arrayBuffer());
   wasm = (await WebAssembly.instantiate(bin, {})).instance;
   let text;
   try {
-    const r = await fetch('gamedata.json?v=a7003f0d6a');
+    const r = await fetch('gamedata.json?v=f53af4f50d');
     if (!r.ok) throw new Error();
     text = await r.text();
   } catch {
@@ -70,6 +71,8 @@ async function start() {
   applyDetail();
   call('set_record', { on: true });
   loadSchedule();
+  lastSwitch = null;
+  noteSwitch();
   message(skipQuiet() || switchNote(), 'info');
   drawTemplates();
   call('set_auto_replace', { on: $('opt-replace').checked });
@@ -821,6 +824,7 @@ function skipQuiet() {
   for (let k = 0; k < 400; k++) {
     if (call('state').tonight) return '';
     call('evening', { stop: false });
+    noteSwitch();
   }
   return call('state').tonight ? '' : '400 日進めても来なかった';
 }
@@ -828,9 +832,11 @@ function skipQuiet() {
 // 進めるボタン：今晩を進め、来ない日を飛ばして次に来る日の朝で止まる。日付まで進めたあとの来ない日の朝なら、飛ばすだけ
 function advance() {
   boardKey = null;
-  if (!state.tonight) { message(skipQuiet() || switchNote(), 'info'); return; }
+  lastSwitch = null;
+  if (!state.tonight) { message(skipQuiet() || switchNote(), 'info'); previewIfSwitched(); return; }
   const r = call('evening', { stop: false });
   const n = r.summary;
+  noteSwitch();
   setNight(n);
   const err = skipQuiet();
   if (err) { message(err); return; }
@@ -838,11 +844,23 @@ function advance() {
   const [w, cls] = nightWords(n);
   const sw = switchNote();
   message(sw ? `${w}。${sw}` : w, cls === 'res-good' ? 'good' : 'bad');
+  previewIfSwitched();
 }
 
-// 予定表で今朝に型を替えた知らせ（替えていなければ空）
-function switchNote() {
+// 進めた間に予定表で罠を替えたら、昨晩の経路でなく、新しい罠での今晩の見込みを出す（手で罠を動かしたときと同じ）
+function previewIfSwitched() {
+  if (!lastSwitch || !lastSwitch.ok) return;
+  state = call('state');
+  previewTonight();
+}
+
+// 予定表で型を替えた知らせ。次の日で進めた間（来ない日を飛ばした朝も含む）の最後の切り替え。替えていなければ空
+function noteSwitch() {
   const w = call('state').switched;
+  if (w) lastSwitch = w;
+}
+function switchNote() {
+  const w = lastSwitch;
   if (!w) return '';
   return w.ok ? `予定表で「${w.name}」に替えた` : `予定表の「${w.name}」は置けない罠があり、替えていない`;
 }
@@ -873,6 +891,8 @@ $('btn-new').addEventListener('click', () => {
   call('set_auto_replace', { on: $('opt-replace').checked });
   setNight(null);
   boardKey = null;
+  lastSwitch = null;
+  noteSwitch();
   message(skipQuiet() || switchNote(), 'info');
   refresh();
 });
@@ -1297,7 +1317,7 @@ function startTrials() {
   const seeds = Array.from({ length: n }, (_, i) => job.base + i + 1);
   for (let k = 0; k < w; k++) {
     const part = seeds.filter((_, i) => i % w === k);
-    const wk = new Worker('worker.js?v=a7003f0d6a');
+    const wk = new Worker('worker.js?v=f53af4f50d');
     wk.onmessage = (ev) => {
       if (trialJob !== job) return;
       const m = ev.data;
