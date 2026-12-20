@@ -1,5 +1,5 @@
 // バブー戦の道具の画面。計算は WASM（crates/web）に JSON の命令を送って行う（仕様 11）
-import { TRAP_NAMES, TRAP_SHORT, TRAP_ROWS, GROUPS, ACTIONS, GENE_SECTIONS, GENE_UNUSED, GENE_HELP, REASONS } from './names.js?v=46ab23175d';
+import { TRAP_NAMES, TRAP_SHORT, TRAP_ROWS, GROUPS, ACTIONS, GENE_SECTIONS, GENE_UNUSED, GENE_HELP, REASONS } from './names.js?v=a7003f0d6a';
 
 const $ = (id) => document.getElementById(id);
 const enc = new TextEncoder(), dec = new TextDecoder();
@@ -50,11 +50,11 @@ function message(text, kind = 'err') {
 }
 
 async function start() {
-  const bin = await fetch('baboo_web.wasm?v=46ab23175d').then((r) => r.arrayBuffer());
+  const bin = await fetch('baboo_web.wasm?v=a7003f0d6a').then((r) => r.arrayBuffer());
   wasm = (await WebAssembly.instantiate(bin, {})).instance;
   let text;
   try {
-    const r = await fetch('gamedata.json?v=46ab23175d');
+    const r = await fetch('gamedata.json?v=a7003f0d6a');
     if (!r.ok) throw new Error();
     text = await r.text();
   } catch {
@@ -627,11 +627,11 @@ function setNight(s, bat = null, preview = false) {
 }
 
 // 成績の内訳（仕様 07 の 16 節の式）。優Ａは勝負の結果に入っていないので、成績から残りを引いて出す。
-// damage は成績に入る項（罠の効き目の符号を反対にしたもの）。表に出すときは効き目（引く値）にする
+// damage は成績に入る項（罠への余力。ゲームの効き目の符号を反対にしたもの）
 const FIT_PARTS = [
   ['reach', '畑の点', '#c0392b'], ['drawn', '罠に近寄った', '#e67e22'], ['meet', 'かかった罠', '#d4ac0d'],
   ['motivation', 'やる気', '#27ae60'], ['like', '好み', '#16a085'], ['stay', '滞在', '#2e86c1'],
-  ['yuA', '優Ａ', '#8e44ad'], ['damage', '罠の効き目', '#7f8c8d'],
+  ['yuA', '優Ａ', '#8e44ad'], ['damage', '罠への余力', '#7f8c8d'],
 ];
 function fitParts(f) {
   const p = {
@@ -651,7 +651,7 @@ function fitScale(fits) {
   }
   return { neg, pos };
 }
-const shown = (k, v, name) => (k === 'damage' ? `${name} ${-v}（引く）` : `${name} ${v}`);
+const shown = (k, v, name) => `${name} ${v}`;
 // 1 行の積み上げの棒。0 の線から、プラスは右へ、マイナスは左へ積む。指を当てると数が出る
 function fitBar(f, sc) {
   const p = fitParts(f), W = sc.neg + sc.pos;
@@ -705,7 +705,7 @@ function renderNight() {
   for (const h of s.honban) {
     const f = h.fit;
     const ate = f.state === 6;
-    html += `<div class="list-item" data-kind="honban" data-i="${h.i}"><span class="${ate ? 'ate' : ''}">${h.i + 1} 匹目（番号 ${no(h.id)}）：成績 ${f.fitness}${ate ? '、畑に着いた' : ''}</span>　畑の点 ${f.reach}・罠の効き目 ${-f.damage}・${REASONS[f.reason] || ''}${bar(f)}</div>`;
+    html += `<div class="list-item" data-kind="honban" data-i="${h.i}"><span class="${ate ? 'ate' : ''}">${h.i + 1} 匹目（番号 ${no(h.id)}）：成績 ${f.fitness}${ate ? '、畑に着いた' : ''}</span>　畑の点 ${f.reach}・罠への余力 ${f.damage}・${REASONS[f.reason] || ''}${bar(f)}</div>`;
   }
   html += '<h2>成績付け</h2>';
   html += s.trials.map((b) => `<div class="list-item" data-kind="trial" data-i="${b.i}">ランク ${b.slot + 1}（番号 ${no(b.id)}）：${b.fitness}${bar(fitOf('trial', b.i))}</div>`).join('');
@@ -741,7 +741,7 @@ function startReplay(kind, i) {
   if (!b) { message('勝負の記録が無い'); return; }
   const f = b.fit;
   runReplay([{ frames: b.frames, color: '#d33', trail: 'rgba(200,0,0,0.4)', r: 11 }], b.layout || nightLayout(),
-    `再生中：${kind === 'honban' ? '本番' : kind === 'trial' ? '成績付け' : '子'}（番号 ${no(b.id)}）　成績 ${f.fitness}、畑の点 ${f.reach}、罠の効き目 ${-f.damage}、${REASONS[f.reason] || ''}、${b.frames.length} コマ（盤をクリックで止める）`);
+    `再生中：${kind === 'honban' ? '本番' : kind === 'trial' ? '成績付け' : '子'}（番号 ${no(b.id)}）　成績 ${f.fitness}、畑の点 ${f.reach}、罠への余力 ${f.damage}、${REASONS[f.reason] || ''}、${b.frames.length} コマ（盤をクリックで止める）`);
 }
 
 // 全員を同時に再生：来なかったバブーは小さい玉、来たバブーは大きい玉。色は経路の線と同じ
@@ -1297,7 +1297,7 @@ function startTrials() {
   const seeds = Array.from({ length: n }, (_, i) => job.base + i + 1);
   for (let k = 0; k < w; k++) {
     const part = seeds.filter((_, i) => i % w === k);
-    const wk = new Worker('worker.js?v=46ab23175d');
+    const wk = new Worker('worker.js?v=a7003f0d6a');
     wk.onmessage = (ev) => {
       if (trialJob !== job) return;
       const m = ev.data;
