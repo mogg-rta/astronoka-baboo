@@ -1,5 +1,5 @@
 // バブー戦の道具の画面。計算は WASM（crates/web）に JSON の命令を送って行う（仕様 11）
-import { TRAP_NAMES, TRAP_SHORT, TRAP_ROWS, GROUPS, ACTIONS, GENE_SECTIONS, GENE_UNUSED, GENE_HELP, REASONS } from './names.js?v=f53af4f50d';
+import { TRAP_NAMES, TRAP_SHORT, TRAP_ROWS, GROUPS, ACTIONS, GENE_SECTIONS, GENE_UNUSED, GENE_HELP, REASONS } from './names.js?v=7f927a76d7';
 
 const $ = (id) => document.getElementById(id);
 const enc = new TextEncoder(), dec = new TextDecoder();
@@ -51,11 +51,11 @@ function message(text, kind = 'err') {
 }
 
 async function start() {
-  const bin = await fetch('baboo_web.wasm?v=f53af4f50d').then((r) => r.arrayBuffer());
+  const bin = await fetch('baboo_web.wasm?v=7f927a76d7').then((r) => r.arrayBuffer());
   wasm = (await WebAssembly.instantiate(bin, {})).instance;
   let text;
   try {
-    const r = await fetch('gamedata.json?v=f53af4f50d');
+    const r = await fetch('gamedata.json?v=7f927a76d7');
     if (!r.ok) throw new Error();
     text = await r.text();
   } catch {
@@ -141,6 +141,9 @@ function endWords(f) {
   if (f.reason === 9) return ['撃退', '川流れ', 'res-good'];
   return ['撃退', REASONS[f.reason] || '', 'res-good'];
 }
+// 芸術点（本番だけ。仕様 07 の 18 節）。内訳つきは詳しく出すで使う
+const artText = (f) => `芸術点 ${f.art.total}`;
+const artDetail = (f) => `芸術点 ${f.art.total}（滞在 ${f.art.stay}・かかった罠 ${f.art.meet}・やる気 ${f.art.motivation}・終わり方 ${f.art.end}）`;
 function nightWords(s, preview = false) {
   if (!s.ate) return [preview ? '撃退できる' : '撃退した', 'res-good'];
   const v = preview ? '突破される' : '突破された';
@@ -687,7 +690,7 @@ function renderNight() {
   let simple = `<div class="night-head">${title}：<span class="${headCls}">${head}</span></div>${note}${all}`;
   for (const h of s.honban) {
     const [w, why, cls] = endWords(h.fit);
-    simple += `<div class="list-item" data-kind="honban" data-i="${h.i}">${h.i + 1} 匹目：<span class="${cls}">${w}</span>（${why}）</div>`;
+    simple += `<div class="list-item" data-kind="honban" data-i="${h.i}">${h.i + 1} 匹目：<span class="${cls}">${w}</span>（${why}）、${artText(h.fit)}</div>`;
   }
   if (!detail) {
     $('night').innerHTML = simple + '<p class="empty">行を押すと盤で再生する</p>';
@@ -708,7 +711,7 @@ function renderNight() {
   for (const h of s.honban) {
     const f = h.fit;
     const ate = f.state === 6;
-    html += `<div class="list-item" data-kind="honban" data-i="${h.i}"><span class="${ate ? 'ate' : ''}">${h.i + 1} 匹目（番号 ${no(h.id)}）：成績 ${f.fitness}${ate ? '、畑に着いた' : ''}</span>　畑の点 ${f.reach}・罠への余力 ${f.damage}・${REASONS[f.reason] || ''}${bar(f)}</div>`;
+    html += `<div class="list-item" data-kind="honban" data-i="${h.i}"><span class="${ate ? 'ate' : ''}">${h.i + 1} 匹目（番号 ${no(h.id)}）：成績 ${f.fitness}${ate ? '、畑に着いた' : ''}</span>　畑の点 ${f.reach}・罠への余力 ${f.damage}・${REASONS[f.reason] || ''}<div>${artDetail(f)}</div>${bar(f)}</div>`;
   }
   html += '<h2>成績付け</h2>';
   html += s.trials.map((b) => `<div class="list-item" data-kind="trial" data-i="${b.i}">ランク ${b.slot + 1}（番号 ${no(b.id)}）：${b.fitness}${bar(fitOf('trial', b.i))}</div>`).join('');
@@ -744,7 +747,7 @@ function startReplay(kind, i) {
   if (!b) { message('勝負の記録が無い'); return; }
   const f = b.fit;
   runReplay([{ frames: b.frames, color: '#d33', trail: 'rgba(200,0,0,0.4)', r: 11 }], b.layout || nightLayout(),
-    `再生中：${kind === 'honban' ? '本番' : kind === 'trial' ? '成績付け' : '子'}（番号 ${no(b.id)}）　成績 ${f.fitness}、畑の点 ${f.reach}、罠への余力 ${f.damage}、${REASONS[f.reason] || ''}、${b.frames.length} コマ（盤をクリックで止める）`);
+    `再生中：${kind === 'honban' ? '本番' : kind === 'trial' ? '成績付け' : '子'}（番号 ${no(b.id)}）　成績 ${f.fitness}、${kind === 'honban' ? `${artText(f)}、` : ''}畑の点 ${f.reach}、罠への余力 ${f.damage}、${REASONS[f.reason] || ''}、${b.frames.length} コマ（盤をクリックで止める）`);
 }
 
 // 全員を同時に再生：来なかったバブーは小さい玉、来たバブーは大きい玉。色は経路の線と同じ
@@ -1317,7 +1320,7 @@ function startTrials() {
   const seeds = Array.from({ length: n }, (_, i) => job.base + i + 1);
   for (let k = 0; k < w; k++) {
     const part = seeds.filter((_, i) => i % w === k);
-    const wk = new Worker('worker.js?v=f53af4f50d');
+    const wk = new Worker('worker.js?v=7f927a76d7');
     wk.onmessage = (ev) => {
       if (trialJob !== job) return;
       const m = ev.data;
