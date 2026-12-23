@@ -1,5 +1,5 @@
 // バブー戦の道具の画面。計算は WASM（crates/web）に JSON の命令を送って行う（仕様 11）
-import { TRAP_NAMES, TRAP_SHORT, TRAP_ROWS, GROUPS, ACTIONS, GENE_SECTIONS, GENE_UNUSED, GENE_HELP, REASONS } from './names.js?v=7f927a76d7';
+import { TRAP_NAMES, TRAP_SHORT, TRAP_ROWS, GROUPS, ACTIONS, GENE_SECTIONS, GENE_UNUSED, GENE_HELP, REASONS } from './names.js?v=65e9609497';
 
 const $ = (id) => document.getElementById(id);
 const enc = new TextEncoder(), dec = new TextDecoder();
@@ -51,11 +51,11 @@ function message(text, kind = 'err') {
 }
 
 async function start() {
-  const bin = await fetch('baboo_web.wasm?v=7f927a76d7').then((r) => r.arrayBuffer());
+  const bin = await fetch('baboo_web.wasm?v=65e9609497').then((r) => r.arrayBuffer());
   wasm = (await WebAssembly.instantiate(bin, {})).instance;
   let text;
   try {
-    const r = await fetch('gamedata.json?v=7f927a76d7');
+    const r = await fetch('gamedata.json?v=65e9609497');
     if (!r.ok) throw new Error();
     text = await r.text();
   } catch {
@@ -143,7 +143,7 @@ function endWords(f) {
 }
 // 芸術点（本番だけ。仕様 07 の 18 節）。内訳つきは詳しく出すで使う
 const artText = (f) => `芸術点 ${f.art.total}`;
-const artDetail = (f) => `芸術点 ${f.art.total}（滞在 ${f.art.stay}・かかった罠 ${f.art.meet}・やる気 ${f.art.motivation}・終わり方 ${f.art.end}）`;
+const artDetail = (f) => `芸術点 ${f.art.total}（滞在 ${f.art.stay}・かかった罠 ${f.art.meet}・スタミナ ${f.art.motivation}・終わり方 ${f.art.end}）`;
 function nightWords(s, preview = false) {
   if (!s.ate) return [preview ? '撃退できる' : '撃退した', 'res-good'];
   const v = preview ? '突破される' : '突破された';
@@ -636,7 +636,7 @@ function setNight(s, bat = null, preview = false) {
 // damage は成績に入る項（罠への余力。ゲームの効き目の符号を反対にしたもの）
 const FIT_PARTS = [
   ['reach', '畑の点', '#c0392b'], ['drawn', '罠に近寄った', '#e67e22'], ['meet', 'かかった罠', '#d4ac0d'],
-  ['motivation', 'やる気', '#27ae60'], ['like', '好み', '#16a085'], ['stay', '滞在', '#2e86c1'],
+  ['motivation', 'スタミナ', '#27ae60'], ['like', '好み', '#16a085'], ['stay', '滞在', '#2e86c1'],
   ['yuA', '優Ａ', '#8e44ad'], ['damage', '罠への余力', '#7f8c8d'],
 ];
 function fitParts(f) {
@@ -1320,7 +1320,7 @@ function startTrials() {
   const seeds = Array.from({ length: n }, (_, i) => job.base + i + 1);
   for (let k = 0; k < w; k++) {
     const part = seeds.filter((_, i) => i % w === k);
-    const wk = new Worker('worker.js?v=7f927a76d7');
+    const wk = new Worker('worker.js?v=65e9609497');
     wk.onmessage = (ev) => {
       if (trialJob !== job) return;
       const m = ev.data;
